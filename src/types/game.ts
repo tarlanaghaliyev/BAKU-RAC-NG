@@ -1,10 +1,15 @@
 /**
- * Shared TypeScript interfaces for "Yoxuş" (Phase 3A: Garage, Upgrades,
- * Armudu Çay Turbo, Niva 4x4, and Bakı Bulvarı — Xəzri).
+ * Shared TypeScript interfaces for "Yoxuş" (Phase 3B: 4 Baku Vehicles, 4 Baku Maps,
+ * Custom Azerbaijani License Plates, Offline Procedural Web Audio, and Audit Fixes).
  */
 
-export type VehicleId = 'vaz07' | 'niva4x4';
-export type MapId = 'dagustu_park' | 'baku_bulvar';
+export type VehicleId = 'vaz07' | 'niva4x4' | 'baku_taxi' | 'courier_moped';
+export type MapId = 'dagustu_park' | 'baku_bulvar' | 'iceriseher' | 'qobustan';
+export type LicensePlateId =
+  | '10-YX-007'
+  | '90-BK-999'
+  | '99-AZ-010'
+  | '77-XZ-777';
 
 export type UpgradeKey = 'engine' | 'suspension' | 'tires' | 'fuel';
 
@@ -46,6 +51,13 @@ export interface VehicleBaseStats {
   fuelThrottleDrain: number;
 }
 
+export interface VehicleDisplayRatings {
+  /** Visual 0..100 stat bar ratings for the Garage preview */
+  speed: number;
+  torque: number;
+  stability: number;
+}
+
 export interface VehicleDefinition {
   id: VehicleId;
   name: string;
@@ -54,6 +66,8 @@ export interface VehicleDefinition {
   unlockCost: number;
   drivetrainLabel: string;
   accentColor: string;
+  swatchColor: string;
+  ratings: VehicleDisplayRatings;
   baseStats: VehicleBaseStats;
 }
 
@@ -64,16 +78,21 @@ export interface MapDefinition {
   description: string;
   unlockCost: number;
   accentColor: string;
+  badgeText: string;
   hasXezriWind: boolean;
+  hasMudPatches: boolean;
 }
 
-/** Resolved runtime physics/visual configuration passed to the WebView on run start. */
+/** Resolved runtime physics/visual/audio configuration passed to WebView on run start. */
 export interface RunSimulationConfig {
   vehicleId: VehicleId;
   mapId: MapId;
+  licensePlate: LicensePlateId;
+  soundMuted: boolean;
   upgrades: VehicleUpgrades;
   stats: VehicleBaseStats;
   hasXezriWind: boolean;
+  hasMudPatches: boolean;
 }
 
 export type GameOverReason = 'CRASH' | 'OUT_OF_FUEL';
@@ -88,9 +107,10 @@ export interface HudTelemetry {
   fuel: number;
   runCoins: number;
   isAirborne: boolean;
-  turboRemaining: number; // seconds left (0..3)
+  turboRemaining: number;
   windPhase: WindPhase;
-  windStrength: number;   // -1..0 (headwind gusts from Caspian Xəzri)
+  windStrength: number;
+  inMud: boolean;
   fps: number;
 }
 
@@ -163,6 +183,8 @@ export interface SavedProfile {
   totalCoins: number;
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
+  selectedPlate: LicensePlateId;
+  soundMuted: boolean;
   unlockedVehicles: VehicleId[];
   unlockedMaps: MapId[];
   bestDistanceByMap: Record<MapId, number>;
@@ -185,6 +207,9 @@ export interface GameUiState {
   turboRemaining: number;
   windPhase: WindPhase;
   windStrength: number;
+  inMud: boolean;
+  soundMuted: boolean;
+  selectedPlate: LicensePlateId;
   activeVehicleName: string;
   activeMapName: string;
   fps: number;

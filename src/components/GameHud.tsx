@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { GameUiState } from '../types/game';
+import { AzLicensePlateBadge } from './GarageModal';
 
 interface GameHudProps {
   uiState: GameUiState;
@@ -8,15 +9,16 @@ interface GameHudProps {
   horizontalInset: number;
   onRestart: () => void;
   onOpenGarage: () => void;
+  onToggleSound: () => void;
   onToggleDebugFps: () => void;
 }
 
 /**
- * Phase 3A Azerbaijani HUD overlay & upgraded Game Over modal.
+ * Phase 3B Azerbaijani HUD overlay & Game Over modal.
  * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter
- * - Top-center: Distance (m), Best Record, + live ÇAY TURBO / XƏZRİ KÜLƏYİ badges
- * - Top-right: Speed (km/saat), Qaraj button, subtle FPS toggle, Restart button
- * - Game Over modal: cleanly aligned stat rows, Qaraj & Yenidən başla buttons
+ * - Top-center: Distance (m), Record, + live ÇAY TURBO / XƏZRİ / PALÇIQ badges
+ * - Top-right: Speed (km/saat), Qaraj, Sound Mute/Unmute (🔊/🔇), FPS toggle, Restart
+ * - Game Over modal: AZ license plate badge, cleanly aligned stats, Qaraj & Yenidən başla
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
@@ -24,6 +26,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   horizontalInset,
   onRestart,
   onOpenGarage,
+  onToggleSound,
   onToggleDebugFps,
 }) => {
   const padTop = Math.max(topInset, 12);
@@ -116,7 +119,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </View>
         </View>
 
-        {/* TOP-CENTER: Distance (m), Record + Live Turbo / Xəzri Wind Status */}
+        {/* TOP-CENTER: Distance (m), Record + Live Status Badges */}
         <View pointerEvents="none" style={styles.centerZone}>
           <View style={styles.distanceCard}>
             <Text style={styles.distanceValueText}>{uiState.distance} m</Text>
@@ -155,10 +158,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </Text>
               </View>
             ) : null}
+
+            {uiState.inMud && !uiState.isGameOver ? (
+              <View style={styles.mudBadge}>
+                <Text style={styles.mudBadgeText}>PALÇIQ!</Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
-        {/* TOP-RIGHT: Speed, Qaraj, FPS Toggle, Restart */}
+        {/* TOP-RIGHT: Speed, Qaraj, Sound Mute, FPS Toggle, Restart */}
         <View pointerEvents="box-none" style={styles.rightZone}>
           <View style={styles.speedCard}>
             <Text style={styles.speedValueText}>{uiState.speed}</Text>
@@ -175,6 +184,21 @@ export const GameHud: React.FC<GameHudProps> = ({
             ]}
           >
             <Text style={styles.garageButtonText}>Qaraj</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiState.soundMuted ? 'Səsi aç' : 'Səsi bağla'}
+            onPress={onToggleSound}
+            style={({ pressed }) => [
+              styles.iconButton,
+              uiState.soundMuted && styles.iconButtonMuted,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={styles.iconButtonText}>
+              {uiState.soundMuted ? '🔇' : '🔊'}
+            </Text>
           </Pressable>
 
           <Pressable
@@ -211,7 +235,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </View>
       </View>
 
-      {/* Upgraded Game Over Modal (QƏZA! / BENZİN BİTDİ!) */}
+      {/* Game Over Modal (QƏZA! / BENZİN BİTDİ!) */}
       {uiState.isGameOver ? (
         <View style={styles.modalBackdrop}>
           <View
@@ -220,14 +244,17 @@ export const GameHud: React.FC<GameHudProps> = ({
               !isCrash && styles.modalCardOutOfFuel,
             ]}
           >
-            <Text
-              style={[
-                styles.modalTitle,
-                !isCrash && styles.modalTitleOutOfFuel,
-              ]}
-            >
-              {isCrash ? 'QƏZA!' : 'BENZİN BİTDİ!'}
-            </Text>
+            <View style={styles.modalHeaderRow}>
+              <Text
+                style={[
+                  styles.modalTitle,
+                  !isCrash && styles.modalTitleOutOfFuel,
+                ]}
+              >
+                {isCrash ? 'QƏZA!' : 'BENZİN BİTDİ!'}
+              </Text>
+              <AzLicensePlateBadge plate={uiState.selectedPlate} compact />
+            </View>
 
             {uiState.isNewRecord ? (
               <View style={styles.newRecordBadge}>
@@ -241,7 +268,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <Text style={styles.statRowValue}>{uiState.distance} m</Text>
               </View>
               <View style={styles.statRow}>
-                <Text style={styles.statRowLabel}>Rekord ({uiState.activeMapName})</Text>
+                <Text style={styles.statRowLabel}>
+                  Rekord ({uiState.activeMapName})
+                </Text>
                 <Text style={styles.statRowValue}>{uiState.bestDistance} m</Text>
               </View>
               <View style={styles.statDivider} />
@@ -316,7 +345,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    width: 122,
+    width: 118,
   },
   fuelCardLow: {
     borderColor: '#FF5252',
@@ -396,7 +425,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 5,
     alignItems: 'center',
-    minWidth: 114,
+    minWidth: 112,
   },
   distanceValueText: {
     color: '#FFFFFF',
@@ -450,24 +479,38 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.5,
   },
+  mudBadge: {
+    backgroundColor: 'rgba(66, 39, 25, 0.92)',
+    borderColor: '#D49A74',
+    borderWidth: 1,
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  mudBadgeText: {
+    color: '#F5CBA7',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
   rightZone: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   speedCard: {
     backgroundColor: 'rgba(15, 21, 33, 0.82)',
     borderColor: 'rgba(160, 178, 201, 0.28)',
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 4,
     alignItems: 'flex-end',
-    minWidth: 66,
+    minWidth: 62,
   },
   speedValueText: {
     color: '#E6EDF3',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
@@ -481,7 +524,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(242, 204, 96, 0.62)',
     borderWidth: 1,
     borderRadius: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 8,
   },
   garageButtonText: {
@@ -489,12 +532,27 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
   },
+  iconButton: {
+    backgroundColor: 'rgba(15, 21, 33, 0.78)',
+    borderColor: 'rgba(154, 164, 178, 0.30)',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+  },
+  iconButtonMuted: {
+    borderColor: 'rgba(229, 83, 75, 0.55)',
+    backgroundColor: 'rgba(54, 18, 22, 0.78)',
+  },
+  iconButtonText: {
+    fontSize: 14,
+  },
   fpsButton: {
     backgroundColor: 'rgba(15, 21, 33, 0.72)',
     borderColor: 'rgba(154, 164, 178, 0.25)',
     borderWidth: 1,
     borderRadius: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 8,
   },
   fpsButtonActive: {
@@ -515,7 +573,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(185, 194, 206, 0.38)',
     borderWidth: 1,
     borderRadius: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 7,
   },
   restartButtonText: {
@@ -544,20 +602,26 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderRadius: 16,
     paddingHorizontal: 22,
-    paddingVertical: 18,
+    paddingVertical: 16,
     alignItems: 'center',
-    width: 344,
+    width: 350,
     maxWidth: '92%',
   },
   modalCardOutOfFuel: {
     borderColor: 'rgba(245, 166, 35, 0.78)',
   },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    marginBottom: 8,
+  },
   modalTitle: {
     color: '#FF6B61',
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '900',
-    letterSpacing: 1.4,
-    marginBottom: 6,
+    letterSpacing: 1.2,
   },
   modalTitleOutOfFuel: {
     color: '#FFB74D',
@@ -569,7 +633,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 3,
-    marginBottom: 10,
+    marginBottom: 9,
   },
   newRecordText: {
     color: '#FFD86B',

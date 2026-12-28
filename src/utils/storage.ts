@@ -1,6 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DEFAULT_UPGRADES, MAX_UPGRADE_LEVEL } from '../data/vehicles';
+import {
+  DEFAULT_UPGRADES,
+  LICENSE_PLATES,
+  MAX_UPGRADE_LEVEL,
+} from '../data/vehicles';
 import type {
+  LicensePlateId,
   MapId,
   SavedProfile,
   VehicleId,
@@ -10,20 +15,40 @@ import type {
 const STORAGE_KEY_PROFILE_V3 = '@yoxus:profile_v3';
 const LEGACY_STORAGE_KEY_V2 = '@yoxus:progress_v2';
 
+const VALID_VEHICLES: VehicleId[] = [
+  'vaz07',
+  'niva4x4',
+  'baku_taxi',
+  'courier_moped',
+];
+
+const VALID_MAPS: MapId[] = [
+  'dagustu_park',
+  'baku_bulvar',
+  'iceriseher',
+  'qobustan',
+];
+
 export function createDefaultProfile(): SavedProfile {
   return {
     totalCoins: 0,
     selectedVehicleId: 'vaz07',
     selectedMapId: 'dagustu_park',
+    selectedPlate: '10-YX-007',
+    soundMuted: false,
     unlockedVehicles: ['vaz07'],
     unlockedMaps: ['dagustu_park'],
     bestDistanceByMap: {
       dagustu_park: 0,
       baku_bulvar: 0,
+      iceriseher: 0,
+      qobustan: 0,
     },
     upgradesByVehicle: {
       vaz07: { ...DEFAULT_UPGRADES },
       niva4x4: { ...DEFAULT_UPGRADES },
+      baku_taxi: { ...DEFAULT_UPGRADES },
+      courier_moped: { ...DEFAULT_UPGRADES },
     },
   };
 }
@@ -42,6 +67,12 @@ function sanitizeUpgrades(raw: Partial<VehicleUpgrades> | undefined): VehicleUpg
   };
 }
 
+function sanitizeDist(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v)
+    ? Math.max(0, Math.floor(v))
+    : 0;
+}
+
 function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
   const def = createDefaultProfile();
 
@@ -49,8 +80,8 @@ function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
     ? Array.from(
         new Set<VehicleId>([
           'vaz07',
-          ...raw.unlockedVehicles.filter(
-            (v): v is VehicleId => v === 'vaz07' || v === 'niva4x4'
+          ...raw.unlockedVehicles.filter((v): v is VehicleId =>
+            VALID_VEHICLES.includes(v as VehicleId)
           ),
         ])
       )
@@ -60,8 +91,8 @@ function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
     ? Array.from(
         new Set<MapId>([
           'dagustu_park',
-          ...raw.unlockedMaps.filter(
-            (m): m is MapId => m === 'dagustu_park' || m === 'baku_bulvar'
+          ...raw.unlockedMaps.filter((m): m is MapId =>
+            VALID_MAPS.includes(m as MapId)
           ),
         ])
       )
@@ -77,18 +108,19 @@ function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
       ? raw.selectedMapId
       : 'dagustu_park';
 
+  const selectedPlate: LicensePlateId =
+    raw.selectedPlate && LICENSE_PLATES.includes(raw.selectedPlate)
+      ? raw.selectedPlate
+      : '10-YX-007';
+
+  const soundMuted = typeof raw.soundMuted === 'boolean' ? raw.soundMuted : false;
+
   const bestMapRaw: Partial<Record<MapId, number>> = raw.bestDistanceByMap ?? {};
   const bestDistanceByMap: Record<MapId, number> = {
-    dagustu_park:
-      typeof bestMapRaw.dagustu_park === 'number' &&
-      Number.isFinite(bestMapRaw.dagustu_park)
-        ? Math.max(0, Math.floor(bestMapRaw.dagustu_park))
-        : 0,
-    baku_bulvar:
-      typeof bestMapRaw.baku_bulvar === 'number' &&
-      Number.isFinite(bestMapRaw.baku_bulvar)
-        ? Math.max(0, Math.floor(bestMapRaw.baku_bulvar))
-        : 0,
+    dagustu_park: sanitizeDist(bestMapRaw.dagustu_park),
+    baku_bulvar: sanitizeDist(bestMapRaw.baku_bulvar),
+    iceriseher: sanitizeDist(bestMapRaw.iceriseher),
+    qobustan: sanitizeDist(bestMapRaw.qobustan),
   };
 
   const upgradesRaw: Partial<Record<VehicleId, Partial<VehicleUpgrades>>> =
@@ -96,17 +128,18 @@ function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
   const upgradesByVehicle: Record<VehicleId, VehicleUpgrades> = {
     vaz07: sanitizeUpgrades(upgradesRaw.vaz07),
     niva4x4: sanitizeUpgrades(upgradesRaw.niva4x4),
+    baku_taxi: sanitizeUpgrades(upgradesRaw.baku_taxi),
+    courier_moped: sanitizeUpgrades(upgradesRaw.courier_moped),
   };
 
-  const totalCoins =
-    typeof raw.totalCoins === 'number' && Number.isFinite(raw.totalCoins)
-      ? Math.max(0, Math.floor(raw.totalCoins))
-      : 0;
+  const totalCoins = sanitizeDist(raw.totalCoins);
 
   return {
     totalCoins,
     selectedVehicleId,
     selectedMapId,
+    selectedPlate,
+    soundMuted,
     unlockedVehicles,
     unlockedMaps,
     bestDistanceByMap,
@@ -115,7 +148,7 @@ function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
 }
 
 /**
- * Load full player profile from AsyncStorage, migrating Phase 2 coins & record if present.
+ * Load full player profile from AsyncStorage, preserving Phase 2/3A progress seamlessly.
  */
 export async function loadSavedProfile(): Promise<SavedProfile> {
   try {
@@ -124,7 +157,6 @@ export async function loadSavedProfile(): Promise<SavedProfile> {
       return sanitizeProfile(JSON.parse(rawV3) as Partial<SavedProfile>);
     }
 
-    // Seamless migration from Phase 2 storage key
     const rawV2 = await AsyncStorage.getItem(LEGACY_STORAGE_KEY_V2);
     if (rawV2) {
       const legacy = JSON.parse(rawV2) as {
@@ -136,6 +168,8 @@ export async function loadSavedProfile(): Promise<SavedProfile> {
         bestDistanceByMap: {
           dagustu_park: legacy.bestDistance ?? 0,
           baku_bulvar: 0,
+          iceriseher: 0,
+          qobustan: 0,
         },
       });
       await AsyncStorage.setItem(STORAGE_KEY_PROFILE_V3, JSON.stringify(migrated));

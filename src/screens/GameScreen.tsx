@@ -18,6 +18,7 @@ import { GAME_HTML } from '../game/gameHtml';
 import type {
   GameOverReason,
   GameUiState,
+  LicensePlateId,
   MapId,
   RunSimulationConfig,
   SavedProfile,
@@ -38,9 +39,12 @@ function buildRunConfig(profile: SavedProfile): RunSimulationConfig {
   return {
     vehicleId: profile.selectedVehicleId,
     mapId: profile.selectedMapId,
+    licensePlate: profile.selectedPlate,
+    soundMuted: profile.soundMuted,
     upgrades,
     stats: computeUpgradedVehicleStats(profile.selectedVehicleId, upgrades),
     hasXezriWind: map.hasXezriWind,
+    hasMudPatches: map.hasMudPatches,
   };
 }
 
@@ -61,6 +65,9 @@ const INITIAL_UI_STATE: GameUiState = {
   turboRemaining: 0,
   windPhase: 'CALM',
   windStrength: 0,
+  inMud: false,
+  soundMuted: DEFAULT_PROFILE.soundMuted,
+  selectedPlate: DEFAULT_PROFILE.selectedPlate,
   activeVehicleName: getVehicleById(DEFAULT_PROFILE.selectedVehicleId).name,
   activeMapName: getMapById(DEFAULT_PROFILE.selectedMapId).name,
   fps: 60,
@@ -68,8 +75,8 @@ const INITIAL_UI_STATE: GameUiState = {
 };
 
 /**
- * Fullscreen landscape-locked WebView host with Phase 3A Garage/Upgrades,
- * full AsyncStorage profile persistence, haptics, and multi-touch pedals.
+ * Fullscreen landscape-locked WebView host with Phase 3B Garage (4 vehicles,
+ * 4 maps, license plates), offline Web Audio SFX sync, haptics, and multi-touch pedals.
  */
 export const GameScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -109,6 +116,12 @@ export const GameScreen: React.FC = () => {
     );
   }, []);
 
+  const injectMuted = useCallback((muted: boolean) => {
+    webViewRef.current?.injectJavaScript(
+      `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setMuted(${muted ? 'true' : 'false'});true;`
+    );
+  }, []);
+
   useEffect(() => {
     let mounted = true;
 
@@ -136,11 +149,12 @@ export const GameScreen: React.FC = () => {
         ...prev,
         totalCoins: loaded.totalCoins,
         bestDistance: Math.max(mapBest, prev.distance),
+        soundMuted: loaded.soundMuted,
+        selectedPlate: loaded.selectedPlate,
         activeVehicleName: getVehicleById(loaded.selectedVehicleId).name,
         activeMapName: getMapById(loaded.selectedMapId).name,
       }));
 
-      // If WebView already booted with defaults, push real upgraded stats/vehicle/map
       if (webViewReadyRef.current) {
         injectConfigAndRestart(loaded);
       }
@@ -252,6 +266,9 @@ export const GameScreen: React.FC = () => {
         turboRemaining: 0,
         windPhase: 'CALM',
         windStrength: 0,
+        inMud: false,
+        soundMuted: targetProfile.soundMuted,
+        selectedPlate: targetProfile.selectedPlate,
         activeVehicleName: getVehicleById(targetProfile.selectedVehicleId).name,
         activeMapName: getMapById(targetProfile.selectedMapId).name,
       }));
@@ -278,7 +295,6 @@ export const GameScreen: React.FC = () => {
   }, [commitRunProgress, startFreshRun]);
 
   const handleOpenGarage = useCallback(() => {
-    // Bank any coins collected so far in this run before shopping in Garage!
     if (
       !runCommittedRef.current &&
       (latestRunMetricsRef.current.runCoins > 0 ||
@@ -304,6 +320,41 @@ export const GameScreen: React.FC = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     startFreshRun(profileRef.current);
   }, [startFreshRun]);
+
+  const handleToggleSound = useCallback(() => {
+    const cur = profileRef.current;
+    const nextMuted = !cur.soundMuted;
+    const nextProfile: SavedProfile = {
+      ...cur,
+      soundMuted: nextMuted,
+    };
+    profileRef.current = nextProfile;
+    setProfile(nextProfile);
+    setUiState((prev) => ({
+      ...prev,
+      soundMuted: nextMuted,
+    }));
+    injectMuted(nextMuted);
+    void saveProfile(nextProfile);
+    Haptics.selectionAsync().catch(() => {});
+  }, [injectMuted]);
+
+  const handleSelectPlate = useCallback((plate: LicensePlateId) => {
+    const cur = profileRef.current;
+    if (cur.selectedPlate === plate) return;
+    const nextProfile: SavedProfile = {
+      ...cur,
+      selectedPlate: plate,
+    };
+    profileRef.current = nextProfile;
+    setProfile(nextProfile);
+    setUiState((prev) => ({
+      ...prev,
+      selectedPlate: plate,
+    }));
+    void saveProfile(nextProfile);
+    Haptics.selectionAsync().catch(() => {});
+  }, []);
 
   const handleBuyUpgrade = useCallback((key: UpgradeKey) => {
     const cur = profileRef.current;
@@ -467,6 +518,7 @@ export const GameScreen: React.FC = () => {
           turboRemaining,
           windPhase,
           windStrength,
+          inMud,
           fps,
         } = parsed.payload;
 
@@ -495,6 +547,7 @@ export const GameScreen: React.FC = () => {
             turboRemaining,
             windPhase,
             windStrength,
+            inMud,
             fps,
           };
         });
@@ -581,6 +634,7 @@ export const GameScreen: React.FC = () => {
           speed: 0,
           fuel: reason === 'OUT_OF_FUEL' ? 0 : prev.fuel,
           turboRemaining: 0,
+          inMud: false,
           isAirborne: false,
         }));
       }
@@ -609,6 +663,7 @@ export const GameScreen: React.FC = () => {
         setDisplayZoomControls={false}
         androidLayerType="hardware"
         allowsInlineMediaPlayback
+        mediaPlaybackRequiresUserAction={false}
         hideKeyboardAccessoryView
         onMessage={handleWebViewMessage}
       />
@@ -691,7 +746,7 @@ export const GameScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {/* Phase 3A HUD & Game Over Modal */}
+      {/* Phase 3B HUD & Game Over Modal */}
       {!garageOpen ? (
         <GameHud
           uiState={uiState}
@@ -699,6 +754,7 @@ export const GameScreen: React.FC = () => {
           horizontalInset={horizontalInset}
           onRestart={handleRestart}
           onOpenGarage={handleOpenGarage}
+          onToggleSound={handleToggleSound}
           onToggleDebugFps={handleToggleDebugFps}
         />
       ) : null}
@@ -713,6 +769,7 @@ export const GameScreen: React.FC = () => {
         onBuyUpgrade={handleBuyUpgrade}
         onSelectOrUnlockVehicle={handleSelectOrUnlockVehicle}
         onSelectOrUnlockMap={handleSelectOrUnlockMap}
+        onSelectPlate={handleSelectPlate}
         onDrive={handleDriveFromGarage}
       />
     </View>
