@@ -233,32 +233,39 @@ export const GAME_HTML = `<!DOCTYPE html>
       // =========================================================================
       var FIXED_DT = 1 / 60;
       var SUBSTEPS = 4;
-      var GRAVITY = 12.0; // Crisp arcade-realistic side-scroller gravity (m/s^2)
+      var GRAVITY = 15.5; // Grounded, weighty Hill Climb Racing gravity (m/s^2)
 
-      var CHASSIS_MASS = 1100;       // kg
-      var CHASSIS_INERTIA = 1580;    // kg * m^2
+      var CHASSIS_MASS = 1280;       // kg — planted sedan feel
+      var CHASSIS_INERTIA = 1850;    // kg * m^2 — calm, predictable pitch response
       var WHEEL_RADIUS = 0.38;       // m
 
-      // Suspension strut travel limits (meters from upper strut mount along -chassisUp)
-      var STRUT_MIN = 0.24;          // Full bump-stop compression
-      var STRUT_REST = 0.52;         // Nominal static ride length
-      var STRUT_MAX = 0.72;          // Full airborne droop extension
+      // Tight "07" suspension strut travel limits (meters from upper mount inside wheel well)
+      // mountY = +0.14 => rest wheel center at ly = -0.14 (tire tucks cleanly inside fender arch)
+      //                 => max droop wheel center at ly = -0.22 (no detached "spider leg" look)
+      var STRUT_MIN = 0.12;          // Full bump-stop compression (tire tucks deep into arch)
+      var STRUT_REST = 0.25;         // Nominal static ride length (classic 07 stance)
+      var STRUT_MAX = 0.36;          // Tight airborne droop limit
 
-      // Tuned rally spring-damper constants
-      var SPRING_K = 35000;          // N/m per strut
-      var DAMPER_BUMP = 3900;        // N*s/m (compression)
-      var DAMPER_REBOUND = 5100;     // N*s/m (extension)
+      // Tuned spring-damper constants (near-critical rebound kills pogo-bouncing)
+      var SPRING_K = 90000;          // N/m per strut
+      var DAMPER_BUMP = 8200;        // N*s/m (plush landing compression absorption)
+      var DAMPER_REBOUND = 13800;    // N*s/m (strong rebound control — no pogo bounce)
 
-      // Drivetrain & air control tuning (RWD "07" feel)
-      var MAX_FORWARD_SPEED = 31.0;  // m/s (~112 km/h)
-      var MAX_REVERSE_SPEED = 10.5;  // m/s (~38 km/h)
-      var ENGINE_PEAK_FORCE = 16600; // N total drive force
-      var BRAKE_PEAK_FORCE = 15200;  // N total braking force
-      var REVERSE_PEAK_FORCE = 9800; // N reverse drive force
-      var DRIVE_PITCH_ARM = 0.35;    // m effective anti-squat lever arm for fun controllable wheelies
-      var BRAKE_PITCH_ARM = 0.26;    // m effective nose-dive lever arm on braking
-      var AIR_PITCH_TORQUE = 3950;   // N*m mid-air pitch reaction torque
-      var MAX_OMEGA = 4.4;           // rad/s angular velocity safety clamp
+      // Drivetrain & air control tuning (Stock Level-1 "07": punchy low-end, ~60 km/h top speed)
+      var MAX_FORWARD_SPEED = 16.8;  // m/s (~60.5 km/h stock cap, headroom for future upgrades)
+      var MAX_REVERSE_SPEED = 8.5;   // m/s (~31 km/h)
+      var ENGINE_PEAK_FORCE = 21000; // N punchy low-end torque for climbing steep Baku hills
+      var BRAKE_PEAK_FORCE = 17500;  // N firm braking force
+      var REVERSE_PEAK_FORCE = 11200;// N reverse drive force
+      var DRIVE_PITCH_ARM = 0.22;    // m subtle anti-squat lever arm for fun controllable squat
+      var BRAKE_PITCH_ARM = 0.20;    // m subtle nose-dive lever arm on braking
+      var AIR_PITCH_TORQUE = 3200;   // N*m smooth, controllable mid-air leveling torque
+      var MAX_OMEGA = 2.9;           // rad/s clamped angular velocity (prevents wild flips)
+
+      // Optional debug hitbox overlay toggle (hidden by default)
+      var debugOptions = {
+        showHitboxes: false
+      };
 
       // Chassis undercarriage / bumper perimeter points (local coords relative to low CoM)
       var BODY_COLLIDERS = [
@@ -309,12 +316,14 @@ export const GAME_HTML = `<!DOCTYPE html>
         omega: 0,
         crashed: false,
         maxDistance: 0,
+        frozenDistance: 0,
+        frozenMaxDistance: 0,
         airborneFrames: 0,
         wheels: [
           {
-            // Rear wheel (dominant drive axle)
+            // Rear wheel (dominant drive axle) — mounted high inside wheel arch
             mountX: -1.16,
-            mountY: -0.07,
+            mountY: 0.14,
             driveShare: 0.82,
             brakeShare: 0.42,
             strutLen: STRUT_REST,
@@ -330,9 +339,9 @@ export const GAME_HTML = `<!DOCTYPE html>
             loadRatio: 0
           },
           {
-            // Front wheel (steering/stabilizing axle with light assist)
+            // Front wheel (steering/stabilizing axle) — mounted high inside wheel arch
             mountX: 1.18,
-            mountY: -0.07,
+            mountY: 0.14,
             driveShare: 0.18,
             brakeShare: 0.58,
             strutLen: STRUT_REST,
@@ -375,13 +384,16 @@ export const GAME_HTML = `<!DOCTYPE html>
       function resetSimulation(emitImmediateHud) {
         var ground0 = terrainHeight(0);
         vehicle.x = 0;
-        vehicle.y = ground0 + WHEEL_RADIUS + STRUT_REST + 0.07;
+        // mountY = +0.14, strutLen = STRUT_REST (0.25) => wheel center is 0.11m below CoM
+        vehicle.y = ground0 + WHEEL_RADIUS + STRUT_REST - 0.14;
         vehicle.vx = 0;
         vehicle.vy = 0;
         vehicle.angle = 0;
         vehicle.omega = 0;
         vehicle.crashed = false;
         vehicle.maxDistance = 0;
+        vehicle.frozenDistance = 0;
+        vehicle.frozenMaxDistance = 0;
         vehicle.airborneFrames = 0;
 
         for (var i = 0; i < 2; i++) {
@@ -400,8 +412,8 @@ export const GAME_HTML = `<!DOCTYPE html>
           dustPool[d].active = false;
         }
 
-        camera.lookX = 2.2;
-        camera.lookY = 0.85;
+        camera.lookX = 2.0;
+        camera.lookY = 0.72;
         camera.x = vehicle.x + camera.lookX;
         camera.y = vehicle.y + camera.lookY;
         camera.zoom = 1.0;
@@ -420,6 +432,9 @@ export const GAME_HTML = `<!DOCTYPE html>
         var dist = Math.max(0, Math.round(vehicle.x));
         var best = Math.max(dist, Math.round(vehicle.maxDistance));
         vehicle.maxDistance = Math.max(vehicle.maxDistance, vehicle.x);
+        // Freeze reported distance immediately at the exact moment of crash
+        vehicle.frozenDistance = dist;
+        vehicle.frozenMaxDistance = best;
         sendToRN({
           type: 'CRASH',
           payload: {
@@ -468,8 +483,8 @@ export const GAME_HTML = `<!DOCTYPE html>
           var vMountX = vehicle.vx - vehicle.omega * mountRelY;
           var vMountY = vehicle.vy + vehicle.omega * mountRelX;
 
-          // Candidate relaxed wheel length (smooth rebound droop at ~2.8 m/s)
-          var freeLen = Math.min(STRUT_MAX, w.strutLen + 2.8 * h);
+          // Candidate relaxed wheel length (controlled rebound droop at ~1.8 m/s)
+          var freeLen = Math.min(STRUT_MAX, w.strutLen + 1.8 * h);
           var candWx = mx + strutX * freeLen;
           var candWy = my + strutY * freeLen;
 
@@ -569,9 +584,9 @@ export const GAME_HTML = `<!DOCTYPE html>
             // Spring-damper normal force computation
             var compression = STRUT_MAX - newLen;
             var bumpStopBoost = 0;
-            if (newLen < STRUT_MIN + 0.08) {
-              var deep = (STRUT_MIN + 0.08 - newLen) / 0.08;
-              bumpStopBoost = 24000 * deep * deep;
+            if (newLen < STRUT_MIN + 0.05) {
+              var deep = (STRUT_MIN + 0.05 - newLen) / 0.05;
+              bumpStopBoost = 38000 * deep * deep;
             }
 
             var vNormal = vMountX * nx + vMountY * ny;
@@ -579,8 +594,8 @@ export const GAME_HTML = `<!DOCTYPE html>
             var fNormal = Math.max(0, SPRING_K * compression + bumpStopBoost - damperC * vNormal);
 
             // Cap extreme single-substep spike for guaranteed numerical stability
-            fNormal = Math.min(fNormal, 65000);
-            w.loadRatio = clamp(fNormal / 14000, 0, 1.5);
+            fNormal = Math.min(fNormal, 85000);
+            w.loadRatio = clamp(fNormal / 22000, 0, 1.5);
 
             // Apply suspension normal reaction at the strut mount lever arm
             var fnX = fNormal * nx;
@@ -604,7 +619,11 @@ export const GAME_HTML = `<!DOCTYPE html>
               // Wrecked rolling drag
               fTangent = -clamp(vTangent * 1800, -gripLimit, gripLimit);
             } else if (activeThrottle > 0 && activeBrake === 0) {
-              var speedHeadroom = clamp(1.0 - vTangent / MAX_FORWARD_SPEED, -0.15, 1.15);
+              // Punchy low-end torque tapering cleanly near MAX_FORWARD_SPEED (~60 km/h)
+              var normSpd = vTangent / MAX_FORWARD_SPEED;
+              var speedHeadroom = normSpd < 0.55
+                ? 1.0
+                : clamp((1.0 - normSpd) / 0.45, -0.22, 1.0);
               var rawDrive = ENGINE_PEAK_FORCE * w.driveShare * activeThrottle * speedHeadroom;
               fTangent = clamp(rawDrive, -gripLimit, gripLimit);
             } else if (activeBrake > 0 && activeThrottle === 0) {
@@ -624,26 +643,26 @@ export const GAME_HTML = `<!DOCTYPE html>
               fTangent = clamp(-vTangent * 3200 * w.brakeShare, -gripLimit, gripLimit);
             } else {
               // Coasting rolling resistance
-              fTangent = -clamp(vTangent * 38, -420, 420);
+              fTangent = -clamp(vTangent * 46, -480, 480);
             }
 
             totalFx += fTangent * tx;
             totalFy += fTangent * ty;
 
-            // Tuned anti-squat pitch torque for fun, controllable RWD wheelies & brake dive
+            // Tuned anti-squat pitch torque for fun, controllable RWD squat & brake dive
             var pitchArm = fTangent >= 0 ? DRIVE_PITCH_ARM : BRAKE_PITCH_ARM;
             totalTorque += fTangent * pitchArm;
 
             // Update visual wheel rotation (clockwise on screen for +vTangent)
-            var slipBonus = (activeThrottle > 0 && w.driveShare > 0.5 && vTangent < 6.0) ? 7.5 : 0;
+            var slipBonus = (activeThrottle > 0 && w.driveShare > 0.5 && vTangent < 5.0) ? 6.5 : 0;
             w.spin = (vTangent / WHEEL_RADIUS) + slipBonus;
             w.rotation += w.spin * h;
 
             // Spawn subtle rear-tire dust puffs on hard launches or heavy landings
             if (
               !vehicle.crashed &&
-              ((w.driveShare > 0.5 && activeThrottle > 0 && vTangent < 9.0 && Math.random() < 0.35) ||
-                (fNormal > 21000 && Math.random() < 0.45))
+              ((w.driveShare > 0.5 && activeThrottle > 0 && vTangent < 8.0 && Math.random() < 0.35) ||
+                (fNormal > 32000 && Math.random() < 0.45))
             ) {
               spawnDust(
                 w.contactX - tx * 0.15,
@@ -656,11 +675,11 @@ export const GAME_HTML = `<!DOCTYPE html>
           }
         }
 
-        // Air control & gentle angular damping
+        // Smooth air control & gentle angular damping
         if (!vehicle.crashed) {
           var airInput = activeThrottle - activeBrake;
           if (airInput !== 0) {
-            var airAuthority = groundedCount === 0 ? 1.0 : (groundedCount === 1 ? 0.42 : 0.12);
+            var airAuthority = groundedCount === 0 ? 1.0 : (groundedCount === 1 ? 0.36 : 0.08);
             totalTorque += airInput * AIR_PITCH_TORQUE * airAuthority;
           }
         }
@@ -670,8 +689,8 @@ export const GAME_HTML = `<!DOCTYPE html>
         vehicle.vy += (totalFy / CHASSIS_MASS) * h;
         vehicle.omega += (totalTorque / CHASSIS_INERTIA) * h;
 
-        // Subtle angular damping prevents unnatural high-frequency pitch jitter
-        var angDamp = groundedCount > 0 ? 1.65 : 0.72;
+        // Higher angular damping prevents sudden flips & pogo pitch oscillation
+        var angDamp = groundedCount > 0 ? 2.25 : 1.25;
         vehicle.omega *= Math.exp(-angDamp * h);
         vehicle.omega = clamp(vehicle.omega, -MAX_OMEGA, MAX_OMEGA);
 
@@ -705,7 +724,7 @@ export const GAME_HTML = `<!DOCTYPE html>
             if (vn < 0) {
               var rn = relX * scratchNormal.ny - relY * scratchNormal.nx;
               var invM = (1 / CHASSIS_MASS) + (rn * rn) / CHASSIS_INERTIA;
-              var jN = -(1.08 * vn) / invM;
+              var jN = -(1.05 * vn) / invM;
               vehicle.vx += (jN * scratchNormal.nx) / CHASSIS_MASS;
               vehicle.vy += (jN * scratchNormal.ny) / CHASSIS_MASS;
               vehicle.omega += (rn * jN) / CHASSIS_INERTIA;
@@ -745,21 +764,21 @@ export const GAME_HTML = `<!DOCTYPE html>
               if (rvn < 0) {
                 var rCross = rRelX * scratchNormal.ny - rRelY * scratchNormal.nx;
                 var rInvM = (1 / CHASSIS_MASS) + (rCross * rCross) / CHASSIS_INERTIA;
-                var rJ = -(1.04 * rvn) / rInvM;
+                var rJ = -(1.02 * rvn) / rInvM;
                 vehicle.vx += (rJ * scratchNormal.nx) / CHASSIS_MASS;
                 vehicle.vy += (rJ * scratchNormal.ny) / CHASSIS_MASS;
                 vehicle.omega += (rCross * rJ) / CHASSIS_INERTIA;
               }
               // Heavy roof slide friction so crashed chassis settles quickly
-              vehicle.vx *= 0.90;
-              vehicle.omega *= 0.85;
+              vehicle.vx *= 0.88;
+              vehicle.omega *= 0.82;
               cosA = Math.cos(vehicle.angle);
               sinA = Math.sin(vehicle.angle);
             }
           }
         }
 
-        if (vehicle.x > vehicle.maxDistance) {
+        if (!vehicle.crashed && vehicle.x > vehicle.maxDistance) {
           vehicle.maxDistance = vehicle.x;
         }
       }
@@ -1175,22 +1194,7 @@ export const GAME_HTML = `<!DOCTYPE html>
         var cosA = Math.cos(vehicle.angle);
         var sinA = Math.sin(vehicle.angle);
 
-        // 1. Draw suspension struts behind wheels and wheel wells
-        for (var i = 0; i < 2; i++) {
-          var w = vehicle.wheels[i];
-          var mx = vehicle.x + w.mountX * cosA - w.mountY * sinA;
-          var my = vehicle.y + w.mountX * sinA + w.mountY * cosA;
-          drawSuspensionStrut(
-            worldToScreenX(mx, ppm),
-            worldToScreenY(my, ppm),
-            worldToScreenX(w.wx, ppm),
-            worldToScreenY(w.wy, ppm),
-            w.loadRatio,
-            ppm
-          );
-        }
-
-        // 2. Draw Greybox "07" (classic boxy VAZ-2107 sedan silhouette)
+        // 1. Draw Greybox "07" (classic boxy VAZ-2107 sedan silhouette)
         var carSx = worldToScreenX(vehicle.x, ppm);
         var carSy = worldToScreenY(vehicle.y, ppm);
 
@@ -1201,15 +1205,6 @@ export const GAME_HTML = `<!DOCTYPE html>
         // Helper mapping local meters (lx right, ly up) -> Canvas px (x right, y down)
         function lx(m) { return m * ppm; }
         function ly(m) { return -m * ppm; }
-
-        // Dark recessed wheel arches so suspension travel is clearly visible
-        ctx.fillStyle = '#16191e';
-        ctx.beginPath();
-        ctx.arc(lx(-1.16), ly(-0.18), ppm * 0.48, Math.PI, 0, false);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(lx(1.18), ly(-0.18), ppm * 0.48, Math.PI, 0, false);
-        ctx.fill();
 
         // Main angular "07" sedan chassis polygon
         ctx.fillStyle = vehicle.crashed ? '#8e96a0' : '#d5dce6';
@@ -1240,7 +1235,7 @@ export const GAME_HTML = `<!DOCTYPE html>
         ctx.lineTo(lx(1.68), ly(0.06));
         ctx.stroke();
 
-        // Cabin side windows + driver silhouette (visualizes the roof/head crash zone)
+        // Cabin side windows + driver silhouette
         ctx.fillStyle = '#202630';
         ctx.beginPath();
         ctx.moveTo(lx(-0.98), ly(0.33));
@@ -1284,20 +1279,78 @@ export const GAME_HTML = `<!DOCTYPE html>
           ctx.fill();
         }
 
-        // Subtle Center-of-Mass technical greybox crosshair marker
-        ctx.strokeStyle = 'rgba(45, 52, 64, 0.55)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(0, 0, ppm * 0.08, 0, Math.PI * 2);
-        ctx.moveTo(-ppm * 0.12, 0);
-        ctx.lineTo(ppm * 0.12, 0);
-        ctx.moveTo(0, -ppm * 0.12);
-        ctx.lineTo(0, ppm * 0.12);
-        ctx.stroke();
+        // Clean dark recessed wheel-well cutouts drawn ON the fenders so tires tuck neatly inside
+        var archR = ppm * 0.445;
+        var archCenters = [-1.16, 1.18];
+        for (var a = 0; a < 2; a++) {
+          var acx = lx(archCenters[a]);
+          var acy = ly(-0.16);
+          ctx.beginPath();
+          ctx.moveTo(acx - archR, ly(-0.22));
+          ctx.arc(acx, acy, archR, Math.PI, 0, false);
+          ctx.lineTo(acx + archR, ly(-0.22));
+          ctx.closePath();
+          ctx.fillStyle = '#12151a';
+          ctx.fill();
+
+          // Subtle dark fender lip arc
+          ctx.beginPath();
+          ctx.arc(acx, acy, archR, Math.PI * 1.02, -0.02 * Math.PI, false);
+          ctx.strokeStyle = '#303742';
+          ctx.lineWidth = Math.max(1.8, ppm * 0.045);
+          ctx.stroke();
+        }
+
+        // Optional debug hitbox overlay (hidden by default)
+        if (debugOptions.showHitboxes) {
+          ctx.strokeStyle = 'rgba(242, 204, 96, 0.85)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          for (var rs = 0; rs < ROOF_SENSORS.length; rs++) {
+            var sp = ROOF_SENSORS[rs];
+            if (rs === 0) ctx.moveTo(lx(sp.lx), ly(sp.ly));
+            else ctx.lineTo(lx(sp.lx), ly(sp.ly));
+          }
+          ctx.stroke();
+
+          ctx.fillStyle = '#f2cc60';
+          for (var rs2 = 0; rs2 < ROOF_SENSORS.length; rs2++) {
+            var sp2 = ROOF_SENSORS[rs2];
+            ctx.beginPath();
+            ctx.arc(lx(sp2.lx), ly(sp2.ly), 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Center-of-Mass crosshair marker (debug only)
+          ctx.strokeStyle = 'rgba(45, 52, 64, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(0, 0, ppm * 0.08, 0, Math.PI * 2);
+          ctx.moveTo(-ppm * 0.12, 0);
+          ctx.lineTo(ppm * 0.12, 0);
+          ctx.moveTo(0, -ppm * 0.12);
+          ctx.lineTo(0, ppm * 0.12);
+          ctx.stroke();
+        }
 
         ctx.restore();
 
-        // 3. Draw foreground tires
+        // 2. Draw compact coilover suspension struts tucked inside the dark wheel wells
+        for (var i = 0; i < 2; i++) {
+          var w = vehicle.wheels[i];
+          var mx = vehicle.x + w.mountX * cosA - w.mountY * sinA;
+          var my = vehicle.y + w.mountX * sinA + w.mountY * cosA;
+          drawSuspensionStrut(
+            worldToScreenX(mx, ppm),
+            worldToScreenY(my, ppm),
+            worldToScreenX(w.wx, ppm),
+            worldToScreenY(w.wy, ppm),
+            w.loadRatio,
+            ppm
+          );
+        }
+
+        // 3. Draw foreground tires tucked naturally in the wheel arches
         drawWheel(vehicle.wheels[0], ppm);
         drawWheel(vehicle.wheels[1], ppm);
       }
@@ -1305,6 +1358,7 @@ export const GAME_HTML = `<!DOCTYPE html>
       function renderScene() {
         var ppm = getPixelsPerMeter();
         drawBackgroundAndGrid(ppm);
+        // Distance markers sit strictly BEHIND road foreground strip & car
         drawTerrainAndMarkers(ppm);
         drawDust(ppm);
         drawVehicle(ppm);
@@ -1322,9 +1376,15 @@ export const GAME_HTML = `<!DOCTYPE html>
       var loopPaused = false;
 
       function sendHudSnapshot() {
-        var distMeters = Math.max(0, Math.round(vehicle.x));
-        var bestMeters = Math.max(distMeters, Math.round(vehicle.maxDistance));
-        var speedKmh = Math.round(Math.hypot(vehicle.vx, vehicle.vy) * 3.6);
+        var distMeters = vehicle.crashed
+          ? vehicle.frozenDistance
+          : Math.max(0, Math.round(vehicle.x));
+        var bestMeters = vehicle.crashed
+          ? vehicle.frozenMaxDistance
+          : Math.max(distMeters, Math.round(vehicle.maxDistance));
+        var speedKmh = vehicle.crashed
+          ? 0
+          : Math.round(Math.hypot(vehicle.vx, vehicle.vy) * 3.6);
         var isAirborne = !vehicle.wheels[0].grounded && !vehicle.wheels[1].grounded;
 
         sendToRN({
@@ -1414,6 +1474,9 @@ export const GAME_HTML = `<!DOCTYPE html>
         },
         setBrake: function (val) {
           controls.brake = val ? 1 : 0;
+        },
+        setDebugHitboxes: function (enabled) {
+          debugOptions.showHitboxes = !!enabled;
         },
         restart: function () {
           controls.throttle = 0;

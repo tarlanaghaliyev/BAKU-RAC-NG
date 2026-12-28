@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { NavigationBar } from 'expo-navigation-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -48,6 +49,13 @@ export const GameScreen: React.FC = () => {
         if (!mounted) return;
       }
     );
+    if (Platform.OS === 'android') {
+      try {
+        NavigationBar.setHidden(true);
+      } catch {
+        // Ignore on unsupported environments (e.g., older OS / web)
+      }
+    }
     return () => {
       mounted = false;
     };
@@ -134,14 +142,22 @@ export const GameScreen: React.FC = () => {
 
     if (parsed.type === 'HUD_UPDATE') {
       const { distance, maxDistance, speed, isAirborne, fps } = parsed.payload;
-      setUiState((prev) => ({
-        ...prev,
-        distance,
-        maxDistance: Math.max(prev.maxDistance, maxDistance),
-        speed,
-        isAirborne,
-        fps,
-      }));
+      setUiState((prev) => {
+        if (prev.isCrashed) {
+          return {
+            ...prev,
+            fps,
+          };
+        }
+        return {
+          ...prev,
+          distance,
+          maxDistance: Math.max(prev.maxDistance, maxDistance),
+          speed,
+          isAirborne,
+          fps,
+        };
+      });
       return;
     }
 
@@ -150,9 +166,10 @@ export const GameScreen: React.FC = () => {
       setUiState((prev) => ({
         ...prev,
         isCrashed: true,
-        distance,
+        distance: prev.isCrashed ? prev.distance : distance,
         maxDistance: Math.max(prev.maxDistance, maxDistance),
         speed: 0,
+        isAirborne: false,
       }));
     }
   }, []);

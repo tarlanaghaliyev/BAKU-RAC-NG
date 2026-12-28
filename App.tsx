@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
+import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GameScreen } from './src/screens/GameScreen';
@@ -9,6 +10,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView edges={[]} style={styles.root}>
         <StatusBar hidden style="light" />
+        <NavigationBar hidden />
         <GameScreen />
       </SafeAreaView>
     </SafeAreaProvider>

@@ -21,7 +21,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRestart,
   onToggleDebugFps,
 }) => {
-  const padTop = Math.max(topInset, 12);
+  const padTop = Math.max(topInset, 14);
   const padSide = Math.max(horizontalInset, 16);
 
   return (
@@ -101,13 +101,13 @@ export const GameHud: React.FC<GameHudProps> = ({
       {uiState.isCrashed ? (
         <View style={styles.crashBackdrop}>
           <View style={styles.crashCard}>
-            <Text style={styles.crashBadge}>QƏZA</Text>
+            <Text style={styles.crashBadge}>QƏZA!</Text>
             <Text style={styles.crashMetrics}>
               Məsafə: {uiState.distance} m · Ən yaxşı: {uiState.maxDistance} m
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="QƏZA — Yenidən başla"
+              accessibilityLabel="Yenidən başla"
               onPress={onRestart}
               style={({ pressed }) => [
                 styles.crashResetButton,
@@ -115,7 +115,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               ]}
             >
               <Text style={styles.crashResetButtonText}>
-                QƏZA — Yenidən başla
+                Yenidən başla
               </Text>
             </Pressable>
           </View>
