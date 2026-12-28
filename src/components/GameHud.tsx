@@ -7,20 +7,23 @@ interface GameHudProps {
   topInset: number;
   horizontalInset: number;
   onRestart: () => void;
+  onOpenGarage: () => void;
   onToggleDebugFps: () => void;
 }
 
 /**
- * Azerbaijani Baku "Dağüstü Park" HUD overlay & Game Over modal.
- * - Top-left: Fuel gauge bar (pulsing red warning < 25%) + Coin counter
- * - Top-center: Distance (m) & Best Record (Rekord: X m)
- * - Top-right: Speed (km/saat), subtle FPS toggle, Restart button
+ * Phase 3A Azerbaijani HUD overlay & upgraded Game Over modal.
+ * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter
+ * - Top-center: Distance (m), Best Record, + live ÇAY TURBO / XƏZRİ KÜLƏYİ badges
+ * - Top-right: Speed (km/saat), Qaraj button, subtle FPS toggle, Restart button
+ * - Game Over modal: cleanly aligned stat rows, Qaraj & Yenidən başla buttons
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
   topInset,
   horizontalInset,
   onRestart,
+  onOpenGarage,
   onToggleDebugFps,
 }) => {
   const padTop = Math.max(topInset, 12);
@@ -60,6 +63,9 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const liveBestDistance = Math.max(uiState.bestDistance, uiState.distance);
   const isCrash = uiState.gameOverReason === 'CRASH';
+  const showWindBadge =
+    !uiState.isGameOver &&
+    (uiState.windPhase === 'WARNING' || uiState.windPhase === 'GUST');
 
   return (
     <View pointerEvents="box-none" style={styles.overlayRoot}>
@@ -110,7 +116,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </View>
         </View>
 
-        {/* TOP-CENTER: Distance (m) & Best Record */}
+        {/* TOP-CENTER: Distance (m), Record + Live Turbo / Xəzri Wind Status */}
         <View pointerEvents="none" style={styles.centerZone}>
           <View style={styles.distanceCard}>
             <Text style={styles.distanceValueText}>{uiState.distance} m</Text>
@@ -125,14 +131,51 @@ export const GameHud: React.FC<GameHudProps> = ({
               Rekord: {liveBestDistance} m
             </Text>
           </View>
+
+          <View style={styles.statusBadgesRow}>
+            {uiState.turboRemaining > 0 && !uiState.isGameOver ? (
+              <View style={styles.turboBadge}>
+                <Text style={styles.turboBadgeText}>
+                  ÇAY TURBO! {uiState.turboRemaining.toFixed(1)}s
+                </Text>
+              </View>
+            ) : null}
+
+            {showWindBadge ? (
+              <View
+                style={[
+                  styles.windBadge,
+                  uiState.windPhase === 'GUST' && styles.windBadgeGust,
+                ]}
+              >
+                <Text style={styles.windBadgeText}>
+                  {uiState.windPhase === 'GUST'
+                    ? '« XƏZRİ KÜLƏYİ!'
+                    : '« XƏZRİ GƏLİR...'}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
-        {/* TOP-RIGHT: Speed (km/saat), Subtle FPS Toggle, Restart Button */}
+        {/* TOP-RIGHT: Speed, Qaraj, FPS Toggle, Restart */}
         <View pointerEvents="box-none" style={styles.rightZone}>
           <View style={styles.speedCard}>
             <Text style={styles.speedValueText}>{uiState.speed}</Text>
             <Text style={styles.speedUnitText}>km/saat</Text>
           </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Qaraj"
+            onPress={onOpenGarage}
+            style={({ pressed }) => [
+              styles.garageButton,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={styles.garageButtonText}>Qaraj</Text>
+          </Pressable>
 
           <Pressable
             accessibilityRole="button"
@@ -150,7 +193,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 uiState.showDebugFps && styles.fpsButtonTextActive,
               ]}
             >
-              {uiState.showDebugFps ? `${uiState.fps} FPS` : 'FPS'}
+              {uiState.showDebugFps ? `${uiState.fps}` : 'FPS'}
             </Text>
           </Pressable>
 
@@ -163,7 +206,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               pressed && styles.buttonPressed,
             ]}
           >
-            <Text style={styles.restartButtonText}>↻ Yenidən</Text>
+            <Text style={styles.restartButtonText}>↻</Text>
           </Pressable>
         </View>
       </View>
@@ -198,7 +241,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <Text style={styles.statRowValue}>{uiState.distance} m</Text>
               </View>
               <View style={styles.statRow}>
-                <Text style={styles.statRowLabel}>Rekord</Text>
+                <Text style={styles.statRowLabel}>Rekord ({uiState.activeMapName})</Text>
                 <Text style={styles.statRowValue}>{uiState.bestDistance} m</Text>
               </View>
               <View style={styles.statDivider} />
@@ -212,18 +255,32 @@ export const GameHud: React.FC<GameHudProps> = ({
               </View>
             </View>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Yenidən başla"
-              onPress={onRestart}
-              style={({ pressed }) => [
-                styles.modalResetButton,
-                !isCrash && styles.modalResetButtonFuel,
-                pressed && styles.modalResetButtonPressed,
-              ]}
-            >
-              <Text style={styles.modalResetButtonText}>Yenidən başla</Text>
-            </Pressable>
+            <View style={styles.modalActionsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Qaraj"
+                onPress={onOpenGarage}
+                style={({ pressed }) => [
+                  styles.modalGarageButton,
+                  pressed && styles.modalResetButtonPressed,
+                ]}
+              >
+                <Text style={styles.modalGarageButtonText}>Qaraj</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Yenidən başla"
+                onPress={onRestart}
+                style={({ pressed }) => [
+                  styles.modalResetButton,
+                  !isCrash && styles.modalResetButtonFuel,
+                  pressed && styles.modalResetButtonPressed,
+                ]}
+              >
+                <Text style={styles.modalResetButtonText}>Yenidən başla</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       ) : null}
@@ -242,14 +299,14 @@ const styles = StyleSheet.create({
   },
   topBar: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
   },
   leftZone: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
     flexShrink: 1,
   },
   fuelCard: {
@@ -259,7 +316,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    width: 126,
+    width: 122,
   },
   fuelCardLow: {
     borderColor: '#FF5252',
@@ -275,7 +332,7 @@ const styles = StyleSheet.create({
     color: '#A9B6C7',
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
   },
   fuelLabelLow: {
     color: '#FF7B72',
@@ -303,13 +360,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(247, 183, 49, 0.42)',
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 7,
-    gap: 6,
+    gap: 5,
   },
   coinDot: {
-    width: 18,
-    height: 18,
+    width: 17,
+    height: 17,
     borderRadius: 9,
     backgroundColor: '#F7B731',
     alignItems: 'center',
@@ -317,18 +374,19 @@ const styles = StyleSheet.create({
   },
   coinDotSymbol: {
     color: '#3B2300',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '900',
   },
   coinValueText: {
     color: '#FFD86B',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
   centerZone: {
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
   },
   distanceCard: {
     backgroundColor: 'rgba(15, 21, 33, 0.82)',
@@ -338,7 +396,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 5,
     alignItems: 'center',
-    minWidth: 116,
+    minWidth: 114,
   },
   distanceValueText: {
     color: '#FFFFFF',
@@ -355,20 +413,57 @@ const styles = StyleSheet.create({
   recordSubTextHighlight: {
     color: '#FFD86B',
   },
+  statusBadgesRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  turboBadge: {
+    backgroundColor: 'rgba(230, 126, 34, 0.90)',
+    borderColor: '#FFE082',
+    borderWidth: 1,
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  turboBadgeText: {
+    color: '#FFFDF5',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    fontVariant: ['tabular-nums'],
+  },
+  windBadge: {
+    backgroundColor: 'rgba(20, 48, 78, 0.84)',
+    borderColor: '#79C0FF',
+    borderWidth: 1,
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  windBadgeGust: {
+    backgroundColor: 'rgba(21, 86, 138, 0.94)',
+    borderColor: '#D2ECFF',
+  },
+  windBadgeText: {
+    color: '#E6F4FF',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
   rightZone: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
   },
   speedCard: {
     backgroundColor: 'rgba(15, 21, 33, 0.82)',
     borderColor: 'rgba(160, 178, 201, 0.28)',
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 4,
     alignItems: 'flex-end',
-    minWidth: 74,
+    minWidth: 66,
   },
   speedValueText: {
     color: '#E6EDF3',
@@ -380,6 +475,19 @@ const styles = StyleSheet.create({
     color: '#8B98A9',
     fontSize: 9,
     fontWeight: '700',
+  },
+  garageButton: {
+    backgroundColor: 'rgba(242, 204, 96, 0.18)',
+    borderColor: 'rgba(242, 204, 96, 0.62)',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  garageButtonText: {
+    color: '#F2CC60',
+    fontSize: 12,
+    fontWeight: '900',
   },
   fpsButton: {
     backgroundColor: 'rgba(15, 21, 33, 0.72)',
@@ -407,12 +515,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(185, 194, 206, 0.38)',
     borderWidth: 1,
     borderRadius: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   restartButtonText: {
     color: '#E6EDF3',
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '800',
   },
   buttonPressed: {
@@ -425,27 +533,28 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(8, 12, 20, 0.64)',
+    backgroundColor: 'rgba(8, 12, 20, 0.66)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 18,
   },
   modalCard: {
-    backgroundColor: 'rgba(18, 23, 34, 0.96)',
+    backgroundColor: 'rgba(18, 23, 34, 0.97)',
     borderColor: 'rgba(229, 83, 75, 0.72)',
     borderWidth: 1.5,
     borderRadius: 16,
-    paddingHorizontal: 26,
-    paddingVertical: 20,
+    paddingHorizontal: 22,
+    paddingVertical: 18,
     alignItems: 'center',
-    minWidth: 296,
+    width: 344,
+    maxWidth: '92%',
   },
   modalCardOutOfFuel: {
     borderColor: 'rgba(245, 166, 35, 0.78)',
   },
   modalTitle: {
     color: '#FF6B61',
-    fontSize: 23,
+    fontSize: 22,
     fontWeight: '900',
     letterSpacing: 1.4,
     marginBottom: 6,
@@ -470,33 +579,38 @@ const styles = StyleSheet.create({
   },
   statsGrid: {
     width: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.045)',
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    gap: 6,
-    marginBottom: 16,
+    gap: 7,
+    marginBottom: 14,
   },
   statRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    width: '100%',
+    gap: 16,
   },
   statRowLabel: {
     color: '#9BA9BB',
     fontSize: 13,
     fontWeight: '600',
+    flexShrink: 1,
   },
   statRowValue: {
     color: '#E6EDF3',
     fontSize: 14,
     fontWeight: '800',
+    textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   statRowGold: {
     color: '#FFD86B',
     fontSize: 14,
     fontWeight: '800',
+    textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   statDivider: {
@@ -504,25 +618,45 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     marginVertical: 2,
   },
+  modalActionsRow: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 10,
+  },
+  modalGarageButton: {
+    flex: 0.42,
+    backgroundColor: 'rgba(242, 204, 96, 0.16)',
+    borderColor: '#F2CC60',
+    borderWidth: 1.5,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalGarageButtonText: {
+    color: '#F2CC60',
+    fontSize: 14,
+    fontWeight: '900',
+  },
   modalResetButton: {
+    flex: 0.58,
     backgroundColor: '#E5534B',
     borderRadius: 10,
-    paddingHorizontal: 26,
-    paddingVertical: 12,
-    width: '100%',
+    paddingVertical: 11,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalResetButtonFuel: {
     backgroundColor: '#E08A1E',
   },
   modalResetButtonPressed: {
-    opacity: 0.86,
+    opacity: 0.85,
     transform: [{ scale: 0.97 }],
   },
   modalResetButtonText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '900',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
 });

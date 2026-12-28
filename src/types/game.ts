@@ -1,38 +1,104 @@
 /**
- * Shared TypeScript interfaces for the React Native <-> WebView physics bridge
- * in "Yoxuş" (Phase 2: Baku "Dağüstü Park" Core Gameplay MVP).
+ * Shared TypeScript interfaces for "Yoxuş" (Phase 3A: Garage, Upgrades,
+ * Armudu Çay Turbo, Niva 4x4, and Bakı Bulvarı — Xəzri).
  */
 
-export type GameOverReason = 'CRASH' | 'OUT_OF_FUEL';
+export type VehicleId = 'vaz07' | 'niva4x4';
+export type MapId = 'dagustu_park' | 'baku_bulvar';
 
+export type UpgradeKey = 'engine' | 'suspension' | 'tires' | 'fuel';
+
+export interface VehicleUpgrades {
+  engine: number;     // 1..10 (Mühərrik)
+  suspension: number; // 1..10 (Asqı)
+  tires: number;      // 1..10 (Təkər)
+  fuel: number;       // 1..10 (Çən)
+}
+
+export interface VehicleBaseStats {
+  mass: number;
+  inertia: number;
+  wheelRadius: number;
+  rearMountX: number;
+  frontMountX: number;
+  mountY: number;
+  strutMin: number;
+  strutRest: number;
+  strutMax: number;
+  springK: number;
+  damperBump: number;
+  damperRebound: number;
+  maxForwardSpeed: number;
+  maxReverseSpeed: number;
+  enginePeakForce: number;
+  brakePeakForce: number;
+  reversePeakForce: number;
+  rearDriveShare: number;
+  frontDriveShare: number;
+  drivePitchArm: number;
+  rwdAxleReaction: number;
+  brakePitchArm: number;
+  airPitchTorque: number;
+  maxOmega: number;
+  gripBase: number;
+  gripNormalFactor: number;
+  fuelIdleDrain: number;
+  fuelThrottleDrain: number;
+}
+
+export interface VehicleDefinition {
+  id: VehicleId;
+  name: string;
+  subtitle: string;
+  description: string;
+  unlockCost: number;
+  drivetrainLabel: string;
+  accentColor: string;
+  baseStats: VehicleBaseStats;
+}
+
+export interface MapDefinition {
+  id: MapId;
+  name: string;
+  subtitle: string;
+  description: string;
+  unlockCost: number;
+  accentColor: string;
+  hasXezriWind: boolean;
+}
+
+/** Resolved runtime physics/visual configuration passed to the WebView on run start. */
+export interface RunSimulationConfig {
+  vehicleId: VehicleId;
+  mapId: MapId;
+  upgrades: VehicleUpgrades;
+  stats: VehicleBaseStats;
+  hasXezriWind: boolean;
+}
+
+export type GameOverReason = 'CRASH' | 'OUT_OF_FUEL';
 export type StuntKind = 'SALTO' | 'TEKER' | 'HAVA';
+export type WindPhase = 'CALM' | 'WARNING' | 'GUST';
 
 /** Throttled (~10 Hz) telemetry snapshot sent from the WebView simulation to React Native. */
 export interface HudTelemetry {
-  /** Forward distance from start line in meters (>= 0). */
   distance: number;
-  /** Best forward distance achieved in the current run in meters. */
   maxDistance: number;
-  /** Current vehicle speed in km/h. */
   speed: number;
-  /** Remaining fuel percentage (0 - 100). */
   fuel: number;
-  /** Coins collected + stunt bonuses earned during the current run. */
   runCoins: number;
-  /** True when both front and rear wheels are off the terrain. */
   isAirborne: boolean;
-  /** Smoothed simulation/render framerate. */
+  turboRemaining: number; // seconds left (0..3)
+  windPhase: WindPhase;
+  windStrength: number;   // -1..0 (headwind gusts from Caspian Xəzri)
   fps: number;
 }
 
 /** Immediate event payload when a run ends via roof crash or fuel depletion. */
 export interface GameOverPayload {
   reason: GameOverReason;
-  /** Frozen distance in meters at the moment the run ended. */
   distance: number;
-  /** Best distance reached during the run in meters. */
   maxDistance: number;
-  /** Total coins earned during this run (pickups + stunts). */
   runCoins: number;
 }
 
@@ -46,6 +112,12 @@ export type PickupPayload =
     }
   | {
       kind: 'FUEL';
+      runCoins: number;
+      fuel: number;
+    }
+  | {
+      kind: 'TURBO';
+      duration: number;
       runCoins: number;
       fuel: number;
     };
@@ -82,16 +154,19 @@ export type WebViewToRNMessage =
 
 /** Control state maintained on the React Native side and pushed immediately via injectJavaScript. */
 export interface VehicleControlInput {
-  /** 1 when QAZ pedal is pressed, 0 when released. */
   throttle: 0 | 1;
-  /** 1 when ƏYLƏC pedal is pressed, 0 when released. */
   brake: 0 | 1;
 }
 
 /** Persistent player profile saved in AsyncStorage across sessions. */
-export interface SavedProgress {
+export interface SavedProfile {
   totalCoins: number;
-  bestDistance: number;
+  selectedVehicleId: VehicleId;
+  selectedMapId: MapId;
+  unlockedVehicles: VehicleId[];
+  unlockedMaps: MapId[];
+  bestDistanceByMap: Record<MapId, number>;
+  upgradesByVehicle: Record<VehicleId, VehicleUpgrades>;
 }
 
 /** Complete UI state consumed by the React Native HUD overlay. */
@@ -107,6 +182,11 @@ export interface GameUiState {
   runCoins: number;
   totalCoins: number;
   isAirborne: boolean;
+  turboRemaining: number;
+  windPhase: WindPhase;
+  windStrength: number;
+  activeVehicleName: string;
+  activeMapName: string;
   fps: number;
   showDebugFps: boolean;
 }
