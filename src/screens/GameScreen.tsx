@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { NavigationBar } from 'expo-navigation-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,35 +8,54 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { GameHud } from '../components/GameHud';
 import { GAME_HTML } from '../game/gameHtml';
 import type {
+  GameOverReason,
   GameUiState,
+  SavedProgress,
   VehicleControlInput,
   WebViewToRNMessage,
 } from '../types/game';
+import { loadSavedProgress, saveProgress } from '../utils/storage';
 
 const INITIAL_UI_STATE: GameUiState = {
   isReady: false,
-  isCrashed: false,
+  isGameOver: false,
+  gameOverReason: null,
+  isNewRecord: false,
   distance: 0,
-  maxDistance: 0,
+  bestDistance: 0,
   speed: 0,
+  fuel: 100,
+  runCoins: 0,
+  totalCoins: 0,
   isAirborne: false,
   fps: 60,
-  showDebugFps: true,
+  showDebugFps: false,
 };
 
 /**
- * Fullscreen landscape-locked WebView host with 10 Hz throttled telemetry bridge
- * and zero-latency multi-touch thumb pedals (ƏYLƏC bottom-left, QAZ bottom-right).
+ * Fullscreen landscape-locked WebView host with 10 Hz throttled telemetry bridge,
+ * AsyncStorage persistence, expo-haptics feedback, and multi-touch thumb pedals.
  */
 export const GameScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView<object>>(null);
 
-  // Mutable control state pushed immediately via injectJavaScript before React re-renders
   const controlsRef = useRef<VehicleControlInput>({
     throttle: 0,
     brake: 0,
   });
+
+  // Track persisted progress and ensure each run's coins are committed exactly once
+  const savedProgressRef = useRef<SavedProgress>({
+    totalCoins: 0,
+    bestDistance: 0,
+  });
+  const latestRunMetricsRef = useRef<{ distance: number; runCoins: number }>({
+    distance: 0,
+    runCoins: 0,
+  });
+  const runCommittedRef = useRef(false);
+  const lastCoinHapticMsRef = useRef(0);
 
   const [brakeActive, setBrakeActive] = useState(false);
   const [throttleActive, setThrottleActive] = useState(false);
@@ -43,23 +63,62 @@ export const GameScreen: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
+
     ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(
       () => {
-        // Gracefully tolerate platforms/devices that restrict runtime orientation locking
         if (!mounted) return;
       }
     );
+
     if (Platform.OS === 'android') {
       try {
         NavigationBar.setHidden(true);
       } catch {
-        // Ignore on unsupported environments (e.g., older OS / web)
+        // Ignore on unsupported environments
       }
     }
+
+    loadSavedProgress().then((saved) => {
+      if (!mounted) return;
+      savedProgressRef.current = saved;
+      setUiState((prev) => ({
+        ...prev,
+        totalCoins: saved.totalCoins + (runCommittedRef.current ? 0 : prev.runCoins),
+        bestDistance: Math.max(saved.bestDistance, prev.bestDistance),
+      }));
+    });
+
     return () => {
       mounted = false;
     };
   }, []);
+
+  const commitRunProgress = useCallback(
+    (finalDistance: number, finalRunCoins: number): {
+      nextSaved: SavedProgress;
+      isNewRecord: boolean;
+    } => {
+      if (runCommittedRef.current) {
+        return {
+          nextSaved: savedProgressRef.current,
+          isNewRecord: false,
+        };
+      }
+      runCommittedRef.current = true;
+
+      const prevBest = savedProgressRef.current.bestDistance;
+      const isNewRecord = finalDistance > prevBest && finalDistance > 0;
+      const nextSaved: SavedProgress = {
+        totalCoins: savedProgressRef.current.totalCoins + Math.max(0, finalRunCoins),
+        bestDistance: Math.max(prevBest, finalDistance),
+      };
+      savedProgressRef.current = nextSaved;
+      void saveProgress(nextSaved);
+
+      return { nextSaved, isNewRecord };
+    },
+    []
+  );
 
   const pushControlsImmediate = useCallback(
     (nextThrottle: 0 | 1, nextBrake: 0 | 1) => {
@@ -99,20 +158,42 @@ export const GameScreen: React.FC = () => {
   );
 
   const handleRestart = useCallback(() => {
+    // Persist any coins/record earned mid-run before resetting
+    if (
+      !runCommittedRef.current &&
+      (latestRunMetricsRef.current.runCoins > 0 ||
+        latestRunMetricsRef.current.distance > savedProgressRef.current.bestDistance)
+    ) {
+      commitRunProgress(
+        latestRunMetricsRef.current.distance,
+        latestRunMetricsRef.current.runCoins
+      );
+    }
+
+    runCommittedRef.current = false;
+    latestRunMetricsRef.current = { distance: 0, runCoins: 0 };
     controlsRef.current = { throttle: 0, brake: 0 };
     setBrakeActive(false);
     setThrottleActive(false);
+
     setUiState((prev) => ({
       ...prev,
-      isCrashed: false,
+      isGameOver: false,
+      gameOverReason: null,
+      isNewRecord: false,
       distance: 0,
       speed: 0,
+      fuel: 100,
+      runCoins: 0,
+      totalCoins: savedProgressRef.current.totalCoins,
+      bestDistance: savedProgressRef.current.bestDistance,
       isAirborne: false,
     }));
+
     webViewRef.current?.injectJavaScript(
       'window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.restart();true;'
     );
-  }, []);
+  }, [commitRunProgress]);
 
   const handleToggleDebugFps = useCallback(() => {
     setUiState((prev) => ({
@@ -121,58 +202,147 @@ export const GameScreen: React.FC = () => {
     }));
   }, []);
 
-  const handleWebViewMessage = useCallback((event: WebViewMessageEvent) => {
-    const raw = event.nativeEvent.data;
-    if (!raw) return;
-
-    let parsed: WebViewToRNMessage;
-    try {
-      parsed = JSON.parse(raw) as WebViewToRNMessage;
-    } catch {
-      return;
-    }
-
-    if (parsed.type === 'READY') {
-      setUiState((prev) => ({
-        ...prev,
-        isReady: true,
-      }));
-      return;
-    }
-
-    if (parsed.type === 'HUD_UPDATE') {
-      const { distance, maxDistance, speed, isAirborne, fps } = parsed.payload;
-      setUiState((prev) => {
-        if (prev.isCrashed) {
-          return {
-            ...prev,
-            fps,
-          };
-        }
-        return {
-          ...prev,
-          distance,
-          maxDistance: Math.max(prev.maxDistance, maxDistance),
-          speed,
-          isAirborne,
-          fps,
-        };
-      });
-      return;
-    }
-
-    if (parsed.type === 'CRASH') {
-      const { distance, maxDistance } = parsed.payload;
-      setUiState((prev) => ({
-        ...prev,
-        isCrashed: true,
-        distance: prev.isCrashed ? prev.distance : distance,
-        maxDistance: Math.max(prev.maxDistance, maxDistance),
-        speed: 0,
-        isAirborne: false,
-      }));
+  const triggerGameOverHaptic = useCallback((reason: GameOverReason) => {
+    if (reason === 'CRASH') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+        () => {}
+      );
+    } else {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
+        () => {}
+      );
     }
   }, []);
+
+  const handleWebViewMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      const raw = event.nativeEvent.data;
+      if (!raw) return;
+
+      let parsed: WebViewToRNMessage;
+      try {
+        parsed = JSON.parse(raw) as WebViewToRNMessage;
+      } catch {
+        return;
+      }
+
+      if (parsed.type === 'READY') {
+        setUiState((prev) => ({
+          ...prev,
+          isReady: true,
+        }));
+        return;
+      }
+
+      if (parsed.type === 'HUD_UPDATE') {
+        const { distance, maxDistance, speed, fuel, runCoins, isAirborne, fps } =
+          parsed.payload;
+
+        if (!runCommittedRef.current) {
+          latestRunMetricsRef.current = {
+            distance: Math.max(distance, maxDistance),
+            runCoins,
+          };
+        }
+
+        setUiState((prev) => {
+          if (prev.isGameOver) {
+            return {
+              ...prev,
+              fps,
+            };
+          }
+          return {
+            ...prev,
+            distance,
+            bestDistance: Math.max(prev.bestDistance, maxDistance),
+            speed,
+            fuel,
+            runCoins,
+            isAirborne,
+            fps,
+          };
+        });
+        return;
+      }
+
+      if (parsed.type === 'PICKUP') {
+        const { kind, runCoins, fuel } = parsed.payload;
+        latestRunMetricsRef.current.runCoins = runCoins;
+
+        if (kind === 'FUEL') {
+          Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success
+          ).catch(() => {});
+        } else {
+          const now = Date.now();
+          if (now - lastCoinHapticMsRef.current >= 90) {
+            lastCoinHapticMsRef.current = now;
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+              () => {}
+            );
+          }
+        }
+
+        setUiState((prev) =>
+          prev.isGameOver
+            ? prev
+            : {
+                ...prev,
+                runCoins,
+                fuel,
+              }
+        );
+        return;
+      }
+
+      if (parsed.type === 'STUNT') {
+        const { runCoins } = parsed.payload;
+        latestRunMetricsRef.current.runCoins = runCoins;
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+
+        setUiState((prev) =>
+          prev.isGameOver
+            ? prev
+            : {
+                ...prev,
+                runCoins,
+              }
+        );
+        return;
+      }
+
+      if (parsed.type === 'GAME_OVER') {
+        const { reason, distance, maxDistance, runCoins } = parsed.payload;
+        const bestRunDist = Math.max(distance, maxDistance);
+        latestRunMetricsRef.current = {
+          distance: bestRunDist,
+          runCoins,
+        };
+
+        const { nextSaved, isNewRecord } = commitRunProgress(
+          bestRunDist,
+          runCoins
+        );
+        triggerGameOverHaptic(reason);
+
+        setUiState((prev) => ({
+          ...prev,
+          isGameOver: true,
+          gameOverReason: reason,
+          isNewRecord: prev.isGameOver ? prev.isNewRecord : isNewRecord,
+          distance: prev.isGameOver ? prev.distance : distance,
+          bestDistance: nextSaved.bestDistance,
+          runCoins,
+          totalCoins: nextSaved.totalCoins,
+          speed: 0,
+          fuel: reason === 'OUT_OF_FUEL' ? 0 : prev.fuel,
+          isAirborne: false,
+        }));
+      }
+    },
+    [commitRunProgress, triggerGameOverHaptic]
+  );
 
   const horizontalInset = Math.max(insets.left, insets.right, 18);
   const bottomInset = Math.max(insets.bottom, 14);
@@ -199,8 +369,8 @@ export const GameScreen: React.FC = () => {
         onMessage={handleWebViewMessage}
       />
 
-      {/* Thumb-Friendly Multi-Touch Pedals (placed beneath crash modal so modal captures reset taps) */}
-      {!uiState.isCrashed ? (
+      {/* Thumb-Friendly Multi-Touch Pedals */}
+      {!uiState.isGameOver ? (
         <View
           pointerEvents="box-none"
           style={[
@@ -277,7 +447,7 @@ export const GameScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {/* Minimal HUD & Crash Overlay */}
+      {/* Phase 2 HUD & Game Over Modal */}
       <GameHud
         uiState={uiState}
         topInset={insets.top}
@@ -292,11 +462,11 @@ export const GameScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1B1F24',
+    backgroundColor: '#10192E',
   },
   webview: {
     flex: 1,
-    backgroundColor: '#1B1F24',
+    backgroundColor: '#10192E',
   },
   pedalsContainer: {
     position: 'absolute',
@@ -317,20 +487,20 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   brakePedal: {
-    backgroundColor: 'rgba(26, 30, 38, 0.76)',
-    borderColor: 'rgba(229, 83, 75, 0.55)',
+    backgroundColor: 'rgba(18, 24, 36, 0.78)',
+    borderColor: 'rgba(229, 83, 75, 0.58)',
   },
   brakePedalActive: {
-    backgroundColor: 'rgba(229, 83, 75, 0.36)',
+    backgroundColor: 'rgba(229, 83, 75, 0.38)',
     borderColor: '#FF6B61',
     transform: [{ scale: 0.95 }],
   },
   gasPedal: {
-    backgroundColor: 'rgba(26, 30, 38, 0.76)',
-    borderColor: 'rgba(63, 185, 80, 0.55)',
+    backgroundColor: 'rgba(18, 24, 36, 0.78)',
+    borderColor: 'rgba(63, 185, 80, 0.58)',
   },
   gasPedalActive: {
-    backgroundColor: 'rgba(46, 160, 67, 0.38)',
+    backgroundColor: 'rgba(46, 160, 67, 0.40)',
     borderColor: '#56D364',
     transform: [{ scale: 0.95 }],
   },

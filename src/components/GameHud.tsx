@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { GameUiState } from '../types/game';
 
 interface GameHudProps {
@@ -11,8 +11,10 @@ interface GameHudProps {
 }
 
 /**
- * Minimal Azerbaijani greybox HUD overlay + zero-latency crash modal.
- * Uses pointerEvents="box-none" so canvas & pedals remain unobstructed.
+ * Azerbaijani Baku "Dağüstü Park" HUD overlay & Game Over modal.
+ * - Top-left: Fuel gauge bar (pulsing red warning < 25%) + Coin counter
+ * - Top-center: Distance (m) & Best Record (Rekord: X m)
+ * - Top-right: Speed (km/saat), subtle FPS toggle, Restart button
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
@@ -21,12 +23,47 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRestart,
   onToggleDebugFps,
 }) => {
-  const padTop = Math.max(topInset, 14);
+  const padTop = Math.max(topInset, 12);
   const padSide = Math.max(horizontalInset, 16);
+
+  const isLowFuel = uiState.fuel < 25 && !uiState.isGameOver;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!isLowFuel) {
+      pulseAnim.stopAnimation();
+      pulseAnim.setValue(1);
+      return;
+    }
+
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 0.38,
+          duration: 340,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 340,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isLowFuel, pulseAnim]);
+
+  const clampedFuel = Math.max(0, Math.min(100, uiState.fuel));
+  const fuelFillColor =
+    clampedFuel < 25 ? '#FF4D4D' : clampedFuel < 55 ? '#F5A623' : '#46D160';
+
+  const liveBestDistance = Math.max(uiState.bestDistance, uiState.distance);
+  const isCrash = uiState.gameOverReason === 'CRASH';
 
   return (
     <View pointerEvents="box-none" style={styles.overlayRoot}>
-      {/* Top Telemetry Bar */}
+      {/* Top 3-Zone HUD Bar */}
       <View
         pointerEvents="box-none"
         style={[
@@ -37,32 +74,66 @@ export const GameHud: React.FC<GameHudProps> = ({
           },
         ]}
       >
-        {/* Brand + Telemetry Readouts */}
-        <View pointerEvents="box-none" style={styles.leftCluster}>
-          <View style={styles.brandBadge}>
-            <Text style={styles.brandTitle}>YOXUŞ</Text>
-            <Text style={styles.brandSub}>07 PROTOTİP</Text>
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statLabel}>Məsafə</Text>
-            <Text style={styles.statValue}>{uiState.distance} m</Text>
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statLabel}>Sürət</Text>
-            <Text style={styles.statValue}>{uiState.speed} km/saat</Text>
-          </View>
-
-          {uiState.isAirborne && !uiState.isCrashed ? (
-            <View style={styles.airborneBadge}>
-              <Text style={styles.airborneText}>HAVADA</Text>
+        {/* TOP-LEFT: Fuel Gauge + Coin Counter */}
+        <View pointerEvents="box-none" style={styles.leftZone}>
+          <Animated.View
+            style={[
+              styles.fuelCard,
+              isLowFuel && styles.fuelCardLow,
+              isLowFuel && { opacity: pulseAnim },
+            ]}
+          >
+            <View style={styles.fuelHeaderRow}>
+              <Text style={[styles.fuelLabel, isLowFuel && styles.fuelLabelLow]}>
+                {isLowFuel ? 'AZ BENZİN!' : 'BENZİN'}
+              </Text>
+              <Text style={styles.fuelPercentText}>{clampedFuel}%</Text>
             </View>
-          ) : null}
+            <View style={styles.fuelTrack}>
+              <View
+                style={[
+                  styles.fuelFill,
+                  {
+                    width: `${clampedFuel}%`,
+                    backgroundColor: fuelFillColor,
+                  },
+                ]}
+              />
+            </View>
+          </Animated.View>
+
+          <View style={styles.coinBadge}>
+            <View style={styles.coinDot}>
+              <Text style={styles.coinDotSymbol}>₼</Text>
+            </View>
+            <Text style={styles.coinValueText}>{uiState.runCoins}</Text>
+          </View>
         </View>
 
-        {/* Right Controls: Debug FPS Toggle & Restart */}
-        <View pointerEvents="box-none" style={styles.rightCluster}>
+        {/* TOP-CENTER: Distance (m) & Best Record */}
+        <View pointerEvents="none" style={styles.centerZone}>
+          <View style={styles.distanceCard}>
+            <Text style={styles.distanceValueText}>{uiState.distance} m</Text>
+            <Text
+              style={[
+                styles.recordSubText,
+                uiState.distance > 0 &&
+                  uiState.distance >= uiState.bestDistance &&
+                  styles.recordSubTextHighlight,
+              ]}
+            >
+              Rekord: {liveBestDistance} m
+            </Text>
+          </View>
+        </View>
+
+        {/* TOP-RIGHT: Speed (km/saat), Subtle FPS Toggle, Restart Button */}
+        <View pointerEvents="box-none" style={styles.rightZone}>
+          <View style={styles.speedCard}>
+            <Text style={styles.speedValueText}>{uiState.speed}</Text>
+            <Text style={styles.speedUnitText}>km/saat</Text>
+          </View>
+
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="FPS göstəricisi"
@@ -97,26 +168,61 @@ export const GameHud: React.FC<GameHudProps> = ({
         </View>
       </View>
 
-      {/* Crash / Flip Reset Overlay */}
-      {uiState.isCrashed ? (
-        <View style={styles.crashBackdrop}>
-          <View style={styles.crashCard}>
-            <Text style={styles.crashBadge}>QƏZA!</Text>
-            <Text style={styles.crashMetrics}>
-              Məsafə: {uiState.distance} m · Ən yaxşı: {uiState.maxDistance} m
+      {/* Upgraded Game Over Modal (QƏZA! / BENZİN BİTDİ!) */}
+      {uiState.isGameOver ? (
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              !isCrash && styles.modalCardOutOfFuel,
+            ]}
+          >
+            <Text
+              style={[
+                styles.modalTitle,
+                !isCrash && styles.modalTitleOutOfFuel,
+              ]}
+            >
+              {isCrash ? 'QƏZA!' : 'BENZİN BİTDİ!'}
             </Text>
+
+            {uiState.isNewRecord ? (
+              <View style={styles.newRecordBadge}>
+                <Text style={styles.newRecordText}>★ YENİ REKORD!</Text>
+              </View>
+            ) : null}
+
+            <View style={styles.statsGrid}>
+              <View style={styles.statRow}>
+                <Text style={styles.statRowLabel}>Məsafə</Text>
+                <Text style={styles.statRowValue}>{uiState.distance} m</Text>
+              </View>
+              <View style={styles.statRow}>
+                <Text style={styles.statRowLabel}>Rekord</Text>
+                <Text style={styles.statRowValue}>{uiState.bestDistance} m</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statRow}>
+                <Text style={styles.statRowLabel}>Qazanılan qəpik</Text>
+                <Text style={styles.statRowGold}>+{uiState.runCoins}</Text>
+              </View>
+              <View style={styles.statRow}>
+                <Text style={styles.statRowLabel}>Ümumi qəpik</Text>
+                <Text style={styles.statRowGold}>{uiState.totalCoins}</Text>
+              </View>
+            </View>
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Yenidən başla"
               onPress={onRestart}
               style={({ pressed }) => [
-                styles.crashResetButton,
-                pressed && styles.crashResetButtonPressed,
+                styles.modalResetButton,
+                !isCrash && styles.modalResetButtonFuel,
+                pressed && styles.modalResetButtonPressed,
               ]}
             >
-              <Text style={styles.crashResetButtonText}>
-                Yenidən başla
-              </Text>
+              <Text style={styles.modalResetButtonText}>Yenidən başla</Text>
             </Pressable>
           </View>
         </View>
@@ -136,93 +242,160 @@ const styles = StyleSheet.create({
   },
   topBar: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
-  leftCluster: {
+  leftZone: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 8,
     flexShrink: 1,
   },
-  brandBadge: {
-    backgroundColor: 'rgba(20, 24, 30, 0.84)',
-    borderColor: 'rgba(154, 164, 178, 0.35)',
+  fuelCard: {
+    backgroundColor: 'rgba(15, 21, 33, 0.82)',
+    borderColor: 'rgba(160, 178, 201, 0.30)',
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
+    width: 126,
   },
-  brandTitle: {
-    color: '#F2CC60',
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 1.1,
+  fuelCardLow: {
+    borderColor: '#FF5252',
+    backgroundColor: 'rgba(58, 16, 22, 0.90)',
   },
-  brandSub: {
-    color: '#8B95A3',
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+  fuelHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
   },
-  statCard: {
-    backgroundColor: 'rgba(20, 24, 30, 0.82)',
-    borderColor: 'rgba(154, 164, 178, 0.28)',
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    minWidth: 92,
-  },
-  statLabel: {
-    color: '#8B95A3',
+  fuelLabel: {
+    color: '#A9B6C7',
     fontSize: 10,
-    fontWeight: '600',
-    textTransform: 'uppercase',
+    fontWeight: '800',
     letterSpacing: 0.6,
   },
-  statValue: {
+  fuelLabelLow: {
+    color: '#FF7B72',
+  },
+  fuelPercentText: {
+    color: '#E6EDF3',
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  fuelTrack: {
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    overflow: 'hidden',
+  },
+  fuelFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  coinBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 21, 33, 0.82)',
+    borderColor: 'rgba(247, 183, 49, 0.42)',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 6,
+  },
+  coinDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#F7B731',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coinDotSymbol: {
+    color: '#3B2300',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  coinValueText: {
+    color: '#FFD86B',
+    fontSize: 15,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  centerZone: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  distanceCard: {
+    backgroundColor: 'rgba(15, 21, 33, 0.82)',
+    borderColor: 'rgba(160, 178, 201, 0.28)',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    alignItems: 'center',
+    minWidth: 116,
+  },
+  distanceValueText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  recordSubText: {
+    color: '#9BA9BB',
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  recordSubTextHighlight: {
+    color: '#FFD86B',
+  },
+  rightZone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  speedCard: {
+    backgroundColor: 'rgba(15, 21, 33, 0.82)',
+    borderColor: 'rgba(160, 178, 201, 0.28)',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    alignItems: 'flex-end',
+    minWidth: 74,
+  },
+  speedValueText: {
     color: '#E6EDF3',
     fontSize: 15,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  airborneBadge: {
-    backgroundColor: 'rgba(210, 153, 34, 0.22)',
-    borderColor: '#D29922',
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  airborneText: {
-    color: '#F2CC60',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  rightCluster: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  speedUnitText: {
+    color: '#8B98A9',
+    fontSize: 9,
+    fontWeight: '700',
   },
   fpsButton: {
-    backgroundColor: 'rgba(20, 24, 30, 0.78)',
-    borderColor: 'rgba(154, 164, 178, 0.28)',
+    backgroundColor: 'rgba(15, 21, 33, 0.72)',
+    borderColor: 'rgba(154, 164, 178, 0.25)',
     borderWidth: 1,
     borderRadius: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 8,
   },
   fpsButtonActive: {
-    borderColor: '#58A6FF',
-    backgroundColor: 'rgba(24, 36, 52, 0.88)',
+    borderColor: 'rgba(88, 166, 255, 0.65)',
+    backgroundColor: 'rgba(20, 32, 48, 0.85)',
   },
   fpsButtonText: {
     color: '#8B95A3',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
@@ -230,71 +403,126 @@ const styles = StyleSheet.create({
     color: '#79C0FF',
   },
   restartButton: {
-    backgroundColor: 'rgba(32, 38, 48, 0.88)',
-    borderColor: 'rgba(185, 194, 206, 0.42)',
+    backgroundColor: 'rgba(26, 33, 46, 0.88)',
+    borderColor: 'rgba(185, 194, 206, 0.38)',
     borderWidth: 1,
     borderRadius: 8,
-    paddingHorizontal: 13,
+    paddingHorizontal: 11,
     paddingVertical: 8,
   },
   restartButtonText: {
     color: '#E6EDF3',
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '800',
   },
   buttonPressed: {
     opacity: 0.75,
     transform: [{ scale: 0.96 }],
   },
-  crashBackdrop: {
+  modalBackdrop: {
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(12, 15, 19, 0.56)',
+    backgroundColor: 'rgba(8, 12, 20, 0.64)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: 18,
   },
-  crashCard: {
-    backgroundColor: 'rgba(24, 28, 35, 0.96)',
-    borderColor: 'rgba(229, 83, 75, 0.65)',
+  modalCard: {
+    backgroundColor: 'rgba(18, 23, 34, 0.96)',
+    borderColor: 'rgba(229, 83, 75, 0.72)',
     borderWidth: 1.5,
-    borderRadius: 14,
+    borderRadius: 16,
     paddingHorizontal: 26,
     paddingVertical: 20,
     alignItems: 'center',
-    minWidth: 270,
+    minWidth: 296,
   },
-  crashBadge: {
+  modalCardOutOfFuel: {
+    borderColor: 'rgba(245, 166, 35, 0.78)',
+  },
+  modalTitle: {
     color: '#FF6B61',
-    fontSize: 22,
+    fontSize: 23,
     fontWeight: '900',
-    letterSpacing: 1.8,
+    letterSpacing: 1.4,
     marginBottom: 6,
   },
-  crashMetrics: {
-    color: '#C9D1D9',
-    fontSize: 14,
-    fontWeight: '600',
+  modalTitleOutOfFuel: {
+    color: '#FFB74D',
+  },
+  newRecordBadge: {
+    backgroundColor: 'rgba(247, 183, 49, 0.20)',
+    borderColor: '#F7B731',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    marginBottom: 10,
+  },
+  newRecordText: {
+    color: '#FFD86B',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  statsGrid: {
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 6,
     marginBottom: 16,
+  },
+  statRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  statRowLabel: {
+    color: '#9BA9BB',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  statRowValue: {
+    color: '#E6EDF3',
+    fontSize: 14,
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  crashResetButton: {
+  statRowGold: {
+    color: '#FFD86B',
+    fontSize: 14,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  statDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    marginVertical: 2,
+  },
+  modalResetButton: {
     backgroundColor: '#E5534B',
     borderRadius: 10,
-    paddingHorizontal: 22,
+    paddingHorizontal: 26,
     paddingVertical: 12,
+    width: '100%',
+    alignItems: 'center',
   },
-  crashResetButtonPressed: {
-    backgroundColor: '#C9413A',
+  modalResetButtonFuel: {
+    backgroundColor: '#E08A1E',
+  },
+  modalResetButtonPressed: {
+    opacity: 0.86,
     transform: [{ scale: 0.97 }],
   },
-  crashResetButtonText: {
+  modalResetButtonText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '900',
     letterSpacing: 0.4,
   },
 });
