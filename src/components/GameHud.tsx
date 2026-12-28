@@ -1,7 +1,15 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { UI_ASSETS } from '../data/assets';
 import type { GameUiState } from '../types/game';
-import { AzLicensePlateBadge } from './GarageModal';
+import { AzLicensePlateBadge } from './AzLicensePlateBadge';
 
 interface GameHudProps {
   uiState: GameUiState;
@@ -9,16 +17,17 @@ interface GameHudProps {
   horizontalInset: number;
   onRestart: () => void;
   onOpenGarage: () => void;
+  onReturnHome: () => void;
   onToggleSound: () => void;
   onToggleDebugFps: () => void;
 }
 
 /**
- * Phase 3B Azerbaijani HUD overlay & Game Over modal.
- * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter
+ * Azerbaijani HUD overlay & Game Over modal.
+ * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter with pickup_coin sprite
  * - Top-center: Distance (m), Record, + live ÇAY TURBO / XƏZRİ / PALÇIQ badges
  * - Top-right: Speed (km/saat), Qaraj, Sound Mute/Unmute (🔊/🔇), FPS toggle, Restart
- * - Game Over modal: AZ license plate badge, cleanly aligned stats, Qaraj & Yenidən başla
+ * - Game Over modal: AZ license plate badge, cleanly aligned stats, Ana Menyu, Qaraj & Yenidən başla
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
@@ -26,6 +35,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   horizontalInset,
   onRestart,
   onOpenGarage,
+  onReturnHome,
   onToggleSound,
   onToggleDebugFps,
 }) => {
@@ -112,9 +122,11 @@ export const GameHud: React.FC<GameHudProps> = ({
           </Animated.View>
 
           <View style={styles.coinBadge}>
-            <View style={styles.coinDot}>
-              <Text style={styles.coinDotSymbol}>₼</Text>
-            </View>
+            <Image
+              source={UI_ASSETS.pickupCoin}
+              resizeMode="contain"
+              style={styles.coinIconImage}
+            />
             <Text style={styles.coinValueText}>{uiState.runCoins}</Text>
           </View>
         </View>
@@ -287,6 +299,18 @@ export const GameHud: React.FC<GameHudProps> = ({
             <View style={styles.modalActionsRow}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Ana Menyu"
+                onPress={onReturnHome}
+                style={({ pressed }) => [
+                  styles.modalHomeButton,
+                  pressed && styles.modalResetButtonPressed,
+                ]}
+              >
+                <Text style={styles.modalHomeButtonText}>⌂ Ana Menyu</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
                 accessibilityLabel="Qaraj"
                 onPress={onOpenGarage}
                 style={({ pressed }) => [
@@ -393,18 +417,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     gap: 5,
   },
-  coinDot: {
-    width: 17,
-    height: 17,
-    borderRadius: 9,
-    backgroundColor: '#F7B731',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coinDotSymbol: {
-    color: '#3B2300',
-    fontSize: 10,
-    fontWeight: '900',
+  coinIconImage: {
+    width: 19,
+    height: 19,
   },
   coinValueText: {
     color: '#FFD86B',
@@ -601,11 +616,11 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(229, 83, 75, 0.72)',
     borderWidth: 1.5,
     borderRadius: 16,
-    paddingHorizontal: 22,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 15,
     alignItems: 'center',
-    width: 350,
-    maxWidth: '92%',
+    width: 410,
+    maxWidth: '94%',
   },
   modalCardOutOfFuel: {
     borderColor: 'rgba(245, 166, 35, 0.78)',
@@ -685,10 +700,25 @@ const styles = StyleSheet.create({
   modalActionsRow: {
     flexDirection: 'row',
     width: '100%',
-    gap: 10,
+    gap: 8,
+  },
+  modalHomeButton: {
+    flex: 0.32,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(182, 204, 232, 0.36)',
+    borderWidth: 1.2,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalHomeButtonText: {
+    color: '#E6EDF3',
+    fontSize: 12,
+    fontWeight: '800',
   },
   modalGarageButton: {
-    flex: 0.42,
+    flex: 0.28,
     backgroundColor: 'rgba(242, 204, 96, 0.16)',
     borderColor: '#F2CC60',
     borderWidth: 1.5,
@@ -699,11 +729,11 @@ const styles = StyleSheet.create({
   },
   modalGarageButtonText: {
     color: '#F2CC60',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '900',
   },
   modalResetButton: {
-    flex: 0.58,
+    flex: 0.4,
     backgroundColor: '#E5534B',
     borderRadius: 10,
     paddingVertical: 11,

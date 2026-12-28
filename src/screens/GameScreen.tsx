@@ -1,37 +1,35 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { NavigationBar } from 'expo-navigation-bar';
-import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { GameHud } from '../components/GameHud';
-import { GarageModal } from '../components/GarageModal';
+import { UI_ASSETS } from '../data/assets';
 import { getMapById } from '../data/maps';
 import {
-  MAX_UPGRADE_LEVEL,
   computeUpgradedVehicleStats,
-  getUpgradeCost,
   getVehicleById,
 } from '../data/vehicles';
 import { GAME_HTML } from '../game/gameHtml';
 import type {
   GameOverReason,
   GameUiState,
-  LicensePlateId,
-  MapId,
   RunSimulationConfig,
   SavedProfile,
-  UpgradeKey,
   VehicleControlInput,
-  VehicleId,
   WebViewToRNMessage,
 } from '../types/game';
-import {
-  createDefaultProfile,
-  loadSavedProfile,
-  saveProfile,
-} from '../utils/storage';
+
+interface GameScreenProps {
+  profile: SavedProfile;
+  onCommitRun: (
+    finalDistance: number,
+    finalRunCoins: number
+  ) => { nextProfile: SavedProfile; isNewRecord: boolean };
+  onOpenGarage: () => void;
+  onReturnHome: () => void;
+  onToggleSound: () => void;
+}
 
 function buildRunConfig(profile: SavedProfile): RunSimulationConfig {
   const upgrades = profile.upgradesByVehicle[profile.selectedVehicleId];
@@ -48,37 +46,43 @@ function buildRunConfig(profile: SavedProfile): RunSimulationConfig {
   };
 }
 
-const DEFAULT_PROFILE = createDefaultProfile();
-
-const INITIAL_UI_STATE: GameUiState = {
-  isReady: false,
-  isGameOver: false,
-  gameOverReason: null,
-  isNewRecord: false,
-  distance: 0,
-  bestDistance: 0,
-  speed: 0,
-  fuel: 100,
-  runCoins: 0,
-  totalCoins: 0,
-  isAirborne: false,
-  turboRemaining: 0,
-  windPhase: 'CALM',
-  windStrength: 0,
-  inMud: false,
-  soundMuted: DEFAULT_PROFILE.soundMuted,
-  selectedPlate: DEFAULT_PROFILE.selectedPlate,
-  activeVehicleName: getVehicleById(DEFAULT_PROFILE.selectedVehicleId).name,
-  activeMapName: getMapById(DEFAULT_PROFILE.selectedMapId).name,
-  fps: 60,
-  showDebugFps: false,
-};
+function createInitialUiState(profile: SavedProfile): GameUiState {
+  return {
+    isReady: false,
+    isGameOver: false,
+    gameOverReason: null,
+    isNewRecord: false,
+    distance: 0,
+    bestDistance: profile.bestDistanceByMap[profile.selectedMapId] ?? 0,
+    speed: 0,
+    fuel: 100,
+    runCoins: 0,
+    totalCoins: profile.totalCoins,
+    isAirborne: false,
+    turboRemaining: 0,
+    windPhase: 'CALM',
+    windStrength: 0,
+    inMud: false,
+    soundMuted: profile.soundMuted,
+    selectedPlate: profile.selectedPlate,
+    activeVehicleName: getVehicleById(profile.selectedVehicleId).name,
+    activeMapName: getMapById(profile.selectedMapId).name,
+    fps: 60,
+    showDebugFps: false,
+  };
+}
 
 /**
- * Fullscreen landscape-locked WebView host with Phase 3B Garage (4 vehicles,
- * 4 maps, license plates), offline Web Audio SFX sync, haptics, and multi-touch pedals.
+ * Fullscreen landscape WebView gameplay host with real metal brake/gas pedals,
+ * instant multi-touch bridge, offline Web Audio SFX sync, haptics, and HUD.
  */
-export const GameScreen: React.FC = () => {
+export const GameScreen: React.FC<GameScreenProps> = ({
+  profile,
+  onCommitRun,
+  onOpenGarage,
+  onReturnHome,
+  onToggleSound,
+}) => {
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView<object>>(null);
 
@@ -87,7 +91,7 @@ export const GameScreen: React.FC = () => {
     brake: 0,
   });
 
-  const profileRef = useRef<SavedProfile>(DEFAULT_PROFILE);
+  const profileRef = useRef<SavedProfile>(profile);
   const webViewReadyRef = useRef(false);
   const latestRunMetricsRef = useRef<{ distance: number; runCoins: number }>({
     distance: 0,
@@ -96,11 +100,32 @@ export const GameScreen: React.FC = () => {
   const runCommittedRef = useRef(false);
   const lastCoinHapticMsRef = useRef(0);
 
-  const [profile, setProfile] = useState<SavedProfile>(DEFAULT_PROFILE);
-  const [garageOpen, setGarageOpen] = useState(false);
   const [brakeActive, setBrakeActive] = useState(false);
   const [throttleActive, setThrottleActive] = useState(false);
-  const [uiState, setUiState] = useState<GameUiState>(INITIAL_UI_STATE);
+  const [uiState, setUiState] = useState<GameUiState>(() =>
+    createInitialUiState(profile)
+  );
+
+  // Keep profileRef synced and push live sound mute toggles to WebView immediately
+  useEffect(() => {
+    const prevMuted = profileRef.current.soundMuted;
+    profileRef.current = profile;
+
+    setUiState((prev) => ({
+      ...prev,
+      totalCoins: profile.totalCoins,
+      soundMuted: profile.soundMuted,
+      selectedPlate: profile.selectedPlate,
+      activeVehicleName: getVehicleById(profile.selectedVehicleId).name,
+      activeMapName: getMapById(profile.selectedMapId).name,
+    }));
+
+    if (webViewReadyRef.current && prevMuted !== profile.soundMuted) {
+      webViewRef.current?.injectJavaScript(
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setMuted(${profile.soundMuted ? 'true' : 'false'});true;`
+      );
+    }
+  }, [profile]);
 
   const injectConfigAndRestart = useCallback((nextProfile: SavedProfile) => {
     const config = buildRunConfig(nextProfile);
@@ -110,99 +135,33 @@ export const GameScreen: React.FC = () => {
     );
   }, []);
 
-  const injectPaused = useCallback((paused: boolean) => {
-    webViewRef.current?.injectJavaScript(
-      `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setPaused(${paused ? 'true' : 'false'});true;`
-    );
-  }, []);
-
-  const injectMuted = useCallback((muted: boolean) => {
-    webViewRef.current?.injectJavaScript(
-      `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setMuted(${muted ? 'true' : 'false'});true;`
-    );
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(
-      () => {
-        if (!mounted) return;
-      }
-    );
-
-    if (Platform.OS === 'android') {
-      try {
-        NavigationBar.setHidden(true);
-      } catch {
-        // Ignore on unsupported environments
-      }
+  const bankCurrentRunIfNeeded = useCallback((): {
+    nextProfile: SavedProfile;
+    isNewRecord: boolean;
+  } => {
+    if (runCommittedRef.current) {
+      return {
+        nextProfile: profileRef.current,
+        isNewRecord: false,
+      };
     }
 
-    loadSavedProfile().then((loaded) => {
-      if (!mounted) return;
-      profileRef.current = loaded;
-      setProfile(loaded);
+    const cur = profileRef.current;
+    const prevBest = cur.bestDistanceByMap[cur.selectedMapId] ?? 0;
+    const { distance, runCoins } = latestRunMetricsRef.current;
 
-      const mapBest = loaded.bestDistanceByMap[loaded.selectedMapId] ?? 0;
-      setUiState((prev) => ({
-        ...prev,
-        totalCoins: loaded.totalCoins,
-        bestDistance: Math.max(mapBest, prev.distance),
-        soundMuted: loaded.soundMuted,
-        selectedPlate: loaded.selectedPlate,
-        activeVehicleName: getVehicleById(loaded.selectedVehicleId).name,
-        activeMapName: getMapById(loaded.selectedMapId).name,
-      }));
-
-      if (webViewReadyRef.current) {
-        injectConfigAndRestart(loaded);
-      }
-    });
-
-    return () => {
-      mounted = false;
-    };
-  }, [injectConfigAndRestart]);
-
-  const commitRunProgress = useCallback(
-    (
-      finalDistance: number,
-      finalRunCoins: number
-    ): {
-      nextProfile: SavedProfile;
-      isNewRecord: boolean;
-    } => {
-      if (runCommittedRef.current) {
-        return {
-          nextProfile: profileRef.current,
-          isNewRecord: false,
-        };
-      }
+    if (runCoins > 0 || distance > prevBest) {
       runCommittedRef.current = true;
+      const result = onCommitRun(distance, runCoins);
+      profileRef.current = result.nextProfile;
+      return result;
+    }
 
-      const cur = profileRef.current;
-      const mapId = cur.selectedMapId;
-      const prevBest = cur.bestDistanceByMap[mapId] ?? 0;
-      const isNewRecord = finalDistance > prevBest && finalDistance > 0;
-
-      const nextProfile: SavedProfile = {
-        ...cur,
-        totalCoins: cur.totalCoins + Math.max(0, finalRunCoins),
-        bestDistanceByMap: {
-          ...cur.bestDistanceByMap,
-          [mapId]: Math.max(prevBest, finalDistance),
-        },
-      };
-
-      profileRef.current = nextProfile;
-      setProfile(nextProfile);
-      void saveProfile(nextProfile);
-
-      return { nextProfile, isNewRecord };
-    },
-    []
-  );
+    return {
+      nextProfile: cur,
+      isNewRecord: false,
+    };
+  }, [onCommitRun]);
 
   const pushControlsImmediate = useCallback(
     (nextThrottle: 0 | 1, nextBrake: 0 | 1) => {
@@ -248,9 +207,9 @@ export const GameScreen: React.FC = () => {
       controlsRef.current = { throttle: 0, brake: 0 };
       setBrakeActive(false);
       setThrottleActive(false);
-      setGarageOpen(false);
 
-      const mapBest = targetProfile.bestDistanceByMap[targetProfile.selectedMapId] ?? 0;
+      const mapBest =
+        targetProfile.bestDistanceByMap[targetProfile.selectedMapId] ?? 0;
       setUiState((prev) => ({
         ...prev,
         isGameOver: false,
@@ -279,192 +238,25 @@ export const GameScreen: React.FC = () => {
   );
 
   const handleRestart = useCallback(() => {
-    let activeProfile = profileRef.current;
-    if (
-      !runCommittedRef.current &&
-      (latestRunMetricsRef.current.runCoins > 0 ||
-        latestRunMetricsRef.current.distance >
-          (activeProfile.bestDistanceByMap[activeProfile.selectedMapId] ?? 0))
-    ) {
-      activeProfile = commitRunProgress(
-        latestRunMetricsRef.current.distance,
-        latestRunMetricsRef.current.runCoins
-      ).nextProfile;
-    }
-    startFreshRun(activeProfile);
-  }, [commitRunProgress, startFreshRun]);
+    const { nextProfile } = bankCurrentRunIfNeeded();
+    startFreshRun(nextProfile);
+  }, [bankCurrentRunIfNeeded, startFreshRun]);
 
-  const handleOpenGarage = useCallback(() => {
-    if (
-      !runCommittedRef.current &&
-      (latestRunMetricsRef.current.runCoins > 0 ||
-        latestRunMetricsRef.current.distance >
-          (profileRef.current.bestDistanceByMap[
-            profileRef.current.selectedMapId
-          ] ?? 0))
-    ) {
-      commitRunProgress(
-        latestRunMetricsRef.current.distance,
-        latestRunMetricsRef.current.runCoins
-      );
-    }
-
+  const handleOpenGaragePress = useCallback(() => {
+    bankCurrentRunIfNeeded();
     controlsRef.current = { throttle: 0, brake: 0 };
     setBrakeActive(false);
     setThrottleActive(false);
-    injectPaused(true);
-    setGarageOpen(true);
-  }, [commitRunProgress, injectPaused]);
+    onOpenGarage();
+  }, [bankCurrentRunIfNeeded, onOpenGarage]);
 
-  const handleDriveFromGarage = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    startFreshRun(profileRef.current);
-  }, [startFreshRun]);
-
-  const handleToggleSound = useCallback(() => {
-    const cur = profileRef.current;
-    const nextMuted = !cur.soundMuted;
-    const nextProfile: SavedProfile = {
-      ...cur,
-      soundMuted: nextMuted,
-    };
-    profileRef.current = nextProfile;
-    setProfile(nextProfile);
-    setUiState((prev) => ({
-      ...prev,
-      soundMuted: nextMuted,
-    }));
-    injectMuted(nextMuted);
-    void saveProfile(nextProfile);
-    Haptics.selectionAsync().catch(() => {});
-  }, [injectMuted]);
-
-  const handleSelectPlate = useCallback((plate: LicensePlateId) => {
-    const cur = profileRef.current;
-    if (cur.selectedPlate === plate) return;
-    const nextProfile: SavedProfile = {
-      ...cur,
-      selectedPlate: plate,
-    };
-    profileRef.current = nextProfile;
-    setProfile(nextProfile);
-    setUiState((prev) => ({
-      ...prev,
-      selectedPlate: plate,
-    }));
-    void saveProfile(nextProfile);
-    Haptics.selectionAsync().catch(() => {});
-  }, []);
-
-  const handleBuyUpgrade = useCallback((key: UpgradeKey) => {
-    const cur = profileRef.current;
-    const vehId = cur.selectedVehicleId;
-    const curUpgrades = cur.upgradesByVehicle[vehId];
-    const currentLv = curUpgrades[key];
-    if (currentLv >= MAX_UPGRADE_LEVEL) return;
-
-    const cost = getUpgradeCost(key, currentLv);
-    if (cur.totalCoins < cost) return;
-
-    const nextProfile: SavedProfile = {
-      ...cur,
-      totalCoins: cur.totalCoins - cost,
-      upgradesByVehicle: {
-        ...cur.upgradesByVehicle,
-        [vehId]: {
-          ...curUpgrades,
-          [key]: currentLv + 1,
-        },
-      },
-    };
-
-    profileRef.current = nextProfile;
-    setProfile(nextProfile);
-    setUiState((prev) => ({
-      ...prev,
-      totalCoins: nextProfile.totalCoins,
-    }));
-    void saveProfile(nextProfile);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      () => {}
-    );
-  }, []);
-
-  const handleSelectOrUnlockVehicle = useCallback((vehicleId: VehicleId) => {
-    const cur = profileRef.current;
-    const veh = getVehicleById(vehicleId);
-    const unlocked = cur.unlockedVehicles.includes(vehicleId);
-
-    if (unlocked) {
-      if (cur.selectedVehicleId === vehicleId) return;
-      const nextProfile: SavedProfile = {
-        ...cur,
-        selectedVehicleId: vehicleId,
-      };
-      profileRef.current = nextProfile;
-      setProfile(nextProfile);
-      void saveProfile(nextProfile);
-      Haptics.selectionAsync().catch(() => {});
-      return;
-    }
-
-    if (cur.totalCoins < veh.unlockCost) return;
-
-    const nextProfile: SavedProfile = {
-      ...cur,
-      totalCoins: cur.totalCoins - veh.unlockCost,
-      unlockedVehicles: [...cur.unlockedVehicles, vehicleId],
-      selectedVehicleId: vehicleId,
-    };
-    profileRef.current = nextProfile;
-    setProfile(nextProfile);
-    setUiState((prev) => ({
-      ...prev,
-      totalCoins: nextProfile.totalCoins,
-    }));
-    void saveProfile(nextProfile);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      () => {}
-    );
-  }, []);
-
-  const handleSelectOrUnlockMap = useCallback((mapId: MapId) => {
-    const cur = profileRef.current;
-    const map = getMapById(mapId);
-    const unlocked = cur.unlockedMaps.includes(mapId);
-
-    if (unlocked) {
-      if (cur.selectedMapId === mapId) return;
-      const nextProfile: SavedProfile = {
-        ...cur,
-        selectedMapId: mapId,
-      };
-      profileRef.current = nextProfile;
-      setProfile(nextProfile);
-      void saveProfile(nextProfile);
-      Haptics.selectionAsync().catch(() => {});
-      return;
-    }
-
-    if (cur.totalCoins < map.unlockCost) return;
-
-    const nextProfile: SavedProfile = {
-      ...cur,
-      totalCoins: cur.totalCoins - map.unlockCost,
-      unlockedMaps: [...cur.unlockedMaps, mapId],
-      selectedMapId: mapId,
-    };
-    profileRef.current = nextProfile;
-    setProfile(nextProfile);
-    setUiState((prev) => ({
-      ...prev,
-      totalCoins: nextProfile.totalCoins,
-    }));
-    void saveProfile(nextProfile);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      () => {}
-    );
-  }, []);
+  const handleReturnHomePress = useCallback(() => {
+    bankCurrentRunIfNeeded();
+    controlsRef.current = { throttle: 0, brake: 0 };
+    setBrakeActive(false);
+    setThrottleActive(false);
+    onReturnHome();
+  }, [bankCurrentRunIfNeeded, onReturnHome]);
 
   const handleToggleDebugFps = useCallback(() => {
     setUiState((prev) => ({
@@ -613,10 +405,16 @@ export const GameScreen: React.FC = () => {
           runCoins,
         };
 
-        const { nextProfile, isNewRecord } = commitRunProgress(
-          bestRunDist,
-          runCoins
-        );
+        let nextProfile = profileRef.current;
+        let isNewRecord = false;
+        if (!runCommittedRef.current) {
+          runCommittedRef.current = true;
+          const committed = onCommitRun(bestRunDist, runCoins);
+          nextProfile = committed.nextProfile;
+          isNewRecord = committed.isNewRecord;
+          profileRef.current = nextProfile;
+        }
+
         triggerGameOverHaptic(reason);
 
         const mapBest =
@@ -639,11 +437,11 @@ export const GameScreen: React.FC = () => {
         }));
       }
     },
-    [commitRunProgress, injectConfigAndRestart, triggerGameOverHaptic]
+    [injectConfigAndRestart, onCommitRun, triggerGameOverHaptic]
   );
 
   const horizontalInset = Math.max(insets.left, insets.right, 18);
-  const bottomInset = Math.max(insets.bottom, 14);
+  const bottomInset = Math.max(insets.bottom, 12);
 
   return (
     <View style={styles.container}>
@@ -668,8 +466,8 @@ export const GameScreen: React.FC = () => {
         onMessage={handleWebViewMessage}
       />
 
-      {/* Thumb-Friendly Multi-Touch Pedals */}
-      {!uiState.isGameOver && !garageOpen ? (
+      {/* Real Studio Metal Pedals (Instant Multi-Touch Responder Controls) */}
+      {!uiState.isGameOver ? (
         <View
           pointerEvents="box-none"
           style={[
@@ -680,7 +478,7 @@ export const GameScreen: React.FC = () => {
             },
           ]}
         >
-          {/* Bottom-Left Brake / Reverse Pedal: ƏYLƏC */}
+          {/* Bottom-Left Metal Brake Pedal: ƏYLƏC */}
           <View
             accessible
             accessibilityRole="button"
@@ -692,27 +490,30 @@ export const GameScreen: React.FC = () => {
             onResponderRelease={() => setBrakePedal(false)}
             onResponderTerminate={() => setBrakePedal(false)}
             style={[
-              styles.pedalBase,
-              styles.brakePedal,
-              brakeActive && styles.brakePedalActive,
+              styles.pedalHitArea,
+              styles.brakeHitArea,
+              brakeActive && styles.pedalPressed,
             ]}
           >
-            <View style={styles.pedalGrooves}>
-              <View style={styles.pedalGrooveLine} />
-              <View style={styles.pedalGrooveLine} />
-              <View style={styles.pedalGrooveLine} />
-            </View>
+            {brakeActive ? (
+              <View pointerEvents="none" style={styles.brakeGlow} />
+            ) : null}
+            <Image
+              source={UI_ASSETS.pedalBrake}
+              resizeMode="contain"
+              style={styles.brakePedalImage}
+            />
             <Text
               style={[
-                styles.pedalLabel,
-                brakeActive && styles.pedalLabelActive,
+                styles.pedalCaption,
+                brakeActive && styles.brakeCaptionActive,
               ]}
             >
               ƏYLƏC
             </Text>
           </View>
 
-          {/* Bottom-Right Gas / Throttle Pedal: QAZ */}
+          {/* Bottom-Right Metal Gas Pedal: QAZ */}
           <View
             accessible
             accessibilityRole="button"
@@ -724,20 +525,23 @@ export const GameScreen: React.FC = () => {
             onResponderRelease={() => setThrottlePedal(false)}
             onResponderTerminate={() => setThrottlePedal(false)}
             style={[
-              styles.pedalBase,
-              styles.gasPedal,
-              throttleActive && styles.gasPedalActive,
+              styles.pedalHitArea,
+              styles.gasHitArea,
+              throttleActive && styles.pedalPressed,
             ]}
           >
-            <View style={styles.pedalGrooves}>
-              <View style={styles.pedalGrooveLine} />
-              <View style={styles.pedalGrooveLine} />
-              <View style={styles.pedalGrooveLine} />
-            </View>
+            {throttleActive ? (
+              <View pointerEvents="none" style={styles.gasGlow} />
+            ) : null}
+            <Image
+              source={UI_ASSETS.pedalGas}
+              resizeMode="contain"
+              style={styles.gasPedalImage}
+            />
             <Text
               style={[
-                styles.pedalLabel,
-                throttleActive && styles.pedalLabelActive,
+                styles.pedalCaption,
+                throttleActive && styles.gasCaptionActive,
               ]}
             >
               QAZ
@@ -746,31 +550,16 @@ export const GameScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {/* Phase 3B HUD & Game Over Modal */}
-      {!garageOpen ? (
-        <GameHud
-          uiState={uiState}
-          topInset={insets.top}
-          horizontalInset={horizontalInset}
-          onRestart={handleRestart}
-          onOpenGarage={handleOpenGarage}
-          onToggleSound={handleToggleSound}
-          onToggleDebugFps={handleToggleDebugFps}
-        />
-      ) : null}
-
-      {/* Landscape Qaraj (Garage) Overlay */}
-      <GarageModal
-        visible={garageOpen}
-        profile={profile}
+      {/* Top HUD & Game Over Modal */}
+      <GameHud
+        uiState={uiState}
         topInset={insets.top}
-        bottomInset={insets.bottom}
         horizontalInset={horizontalInset}
-        onBuyUpgrade={handleBuyUpgrade}
-        onSelectOrUnlockVehicle={handleSelectOrUnlockVehicle}
-        onSelectOrUnlockMap={handleSelectOrUnlockMap}
-        onSelectPlate={handleSelectPlate}
-        onDrive={handleDriveFromGarage}
+        onRestart={handleRestart}
+        onOpenGarage={handleOpenGaragePress}
+        onReturnHome={handleReturnHomePress}
+        onToggleSound={onToggleSound}
+        onToggleDebugFps={handleToggleDebugFps}
       />
     </View>
   );
@@ -794,49 +583,70 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-end',
   },
-  pedalBase: {
-    width: 128,
-    height: 92,
-    borderRadius: 16,
-    borderWidth: 2,
+  pedalHitArea: {
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 2,
   },
-  brakePedal: {
-    backgroundColor: 'rgba(18, 24, 36, 0.78)',
-    borderColor: 'rgba(229, 83, 75, 0.58)',
+  brakeHitArea: {
+    minWidth: 138,
+    minHeight: 112,
   },
-  brakePedalActive: {
-    backgroundColor: 'rgba(229, 83, 75, 0.38)',
-    borderColor: '#FF6B61',
-    transform: [{ scale: 0.95 }],
+  gasHitArea: {
+    minWidth: 116,
+    minHeight: 134,
   },
-  gasPedal: {
-    backgroundColor: 'rgba(18, 24, 36, 0.78)',
-    borderColor: 'rgba(63, 185, 80, 0.58)',
+  pedalPressed: {
+    transform: [{ scale: 0.92 }, { translateY: 6 }],
   },
-  gasPedalActive: {
-    backgroundColor: 'rgba(46, 160, 67, 0.40)',
-    borderColor: '#56D364',
-    transform: [{ scale: 0.95 }],
+  brakeGlow: {
+    position: 'absolute',
+    bottom: 14,
+    width: 124,
+    height: 86,
+    borderRadius: 24,
+    backgroundColor: 'rgba(239, 68, 68, 0.34)',
+    shadowColor: '#EF4444',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 18,
   },
-  pedalGrooves: {
-    width: 58,
-    gap: 4,
+  gasGlow: {
+    position: 'absolute',
+    bottom: 14,
+    width: 96,
+    height: 116,
+    borderRadius: 24,
+    backgroundColor: 'rgba(34, 197, 94, 0.34)',
+    shadowColor: '#22C55E',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 18,
   },
-  pedalGrooveLine: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(230, 237, 243, 0.24)',
+  brakePedalImage: {
+    width: 124,
+    height: 94,
   },
-  pedalLabel: {
-    color: '#D5DCE6',
-    fontSize: 16,
+  gasPedalImage: {
+    width: 94,
+    height: 124,
+  },
+  pedalCaption: {
+    marginTop: -4,
+    color: 'rgba(241, 245, 249, 0.85)',
+    fontSize: 11,
     fontWeight: '900',
-    letterSpacing: 1.2,
+    letterSpacing: 1.5,
+    textShadowColor: 'rgba(0, 0, 0, 0.85)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
-  pedalLabelActive: {
-    color: '#FFFFFF',
+  brakeCaptionActive: {
+    color: '#FCA5A5',
+  },
+  gasCaptionActive: {
+    color: '#86EFAC',
   },
 });

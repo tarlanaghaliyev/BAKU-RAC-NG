@@ -13,6 +13,10 @@
  *   fuel refill, Armudu turbo/stunt chords, Xəzri wind swoosh, crash thud)
  */
 
+import { SPRITES_DATA } from './spritesData';
+
+const SERIALIZED_SPRITES = JSON.stringify(SPRITES_DATA);
+
 export const GAME_HTML = `<!DOCTYPE html>
 <html lang="az">
 <head>
@@ -56,6 +60,104 @@ export const GAME_HTML = `<!DOCTYPE html>
   <script>
     (function () {
       'use strict';
+
+      // =========================================================================
+      // 0. STUDIO 2D SPRITE PRELOADER (100% OFFLINE BASE64 DATA URIS)
+      // =========================================================================
+      var SPRITES_DATA = ${SERIALIZED_SPRITES};
+      var spriteImages = {};
+
+      if (typeof Image === 'function') {
+        for (var spKey in SPRITES_DATA) {
+          if (Object.prototype.hasOwnProperty.call(SPRITES_DATA, spKey)) {
+            var spImg = new Image();
+            spImg.decoding = 'async';
+            spImg.src = SPRITES_DATA[spKey];
+            spriteImages[spKey] = spImg;
+          }
+        }
+      }
+
+      function getSprite(key) {
+        var img = spriteImages[key];
+        return img && img.complete && img.naturalWidth > 0 ? img : null;
+      }
+
+      // Pixel-verified chassis, wheel arch, driver window, and lighting coordinates
+      var VEHICLE_SPRITE_LAYOUTS = {
+        vaz07: {
+          chassisKey: 'car_07_chassis',
+          wheelKey: 'car_07_wheel',
+          uRear: 0.268,
+          uFront: 0.818,
+          vWheel: 0.755,
+          drvU: 0.562,
+          drvV: 0.455,
+          drvSizeFrac: 0.212,
+          wheelScale: 2.26,
+          headlightU: 0.945,
+          headlightV: 0.605,
+          taillightU: 0.055,
+          taillightV: 0.595,
+          plateU: 0.52,
+          plateV: 0.72,
+          hasArches: true
+        },
+        niva4x4: {
+          chassisKey: 'car_niva_chassis',
+          wheelKey: 'car_niva_wheel',
+          uRear: 0.262,
+          uFront: 0.824,
+          vWheel: 0.905,
+          drvU: 0.525,
+          drvV: 0.530,
+          drvSizeFrac: 0.232,
+          wheelScale: 2.26,
+          headlightU: 0.955,
+          headlightV: 0.775,
+          taillightU: 0.095,
+          taillightV: 0.765,
+          plateU: 0.51,
+          plateV: 0.82,
+          hasArches: true
+        },
+        baku_taxi: {
+          chassisKey: 'car_taxi_chassis',
+          wheelKey: 'car_taxi_wheel',
+          uRear: 0.222,
+          uFront: 0.818,
+          vWheel: 0.810,
+          drvU: 0.570,
+          drvV: 0.460,
+          drvSizeFrac: 0.208,
+          wheelScale: 2.28,
+          headlightU: 0.948,
+          headlightV: 0.625,
+          taillightU: 0.052,
+          taillightV: 0.620,
+          plateU: 0.51,
+          plateV: 0.76,
+          hasArches: true
+        },
+        courier_moped: {
+          chassisKey: 'car_moped_chassis',
+          wheelKey: 'car_moped_wheel',
+          uRear: 0.272,
+          uFront: 0.810,
+          vWheel: 0.795,
+          drvU: 0.505,
+          drvV: 0.295,
+          drvSizeFrac: 0.375,
+          wheelScale: 2.26,
+          headlightU: 0.695,
+          headlightV: 0.245,
+          taillightU: 0.160,
+          taillightV: 0.560,
+          plateU: 0.215,
+          plateV: 0.34,
+          hasArches: false
+        }
+      };
 
       // =========================================================================
       // 1. CANVAS & VIEWPORT SETUP
@@ -2745,18 +2847,28 @@ export const GAME_HTML = `<!DOCTYPE html>
       }
 
       function drawArmuduGlass(sx, sy, ppm, phase) {
-        var h = Math.max(22, 0.72 * ppm);
+        var h = Math.max(28, 0.92 * ppm);
         var w = h * 0.62;
 
-        var glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, h * 1.15);
-        glow.addColorStop(0, 'rgba(255, 200, 72, 0.52)');
-        glow.addColorStop(0.6, 'rgba(255, 145, 38, 0.16)');
+        // Warm golden halo glow
+        var pulse = 0.88 + 0.12 * Math.sin(worldClockSec * 4.5 + phase);
+        var glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, h * 0.95 * pulse);
+        glow.addColorStop(0, 'rgba(255, 214, 92, 0.56)');
+        glow.addColorStop(0.55, 'rgba(255, 158, 44, 0.22)');
         glow.addColorStop(1, 'rgba(255, 145, 38, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(sx, sy, h * 1.15, 0, Math.PI * 2);
+        ctx.arc(sx, sy, h * 0.95 * pulse, 0, Math.PI * 2);
         ctx.fill();
 
+        var armuduImg = getSprite('pickup_armudu');
+        if (armuduImg) {
+          var size = Math.max(30, 1.04 * ppm);
+          ctx.drawImage(armuduImg, sx - size * 0.5, sy - size * 0.5, size, size);
+          return;
+        }
+
+        // Procedural fallback while decoding
         ctx.save();
         ctx.translate(sx, sy);
 
@@ -2803,6 +2915,8 @@ export const GAME_HTML = `<!DOCTYPE html>
       function drawPickups(ppm) {
         var leftWorld = camera.x - (viewW * ANCHOR_X) / ppm - 2.0;
         var rightWorld = camera.x + (viewW * (1 - ANCHOR_X)) / ppm + 2.0;
+        var coinImg = getSprite('pickup_coin');
+        var fuelImg = getSprite('pickup_fuel');
 
         // 1. Golden Coins — strictly clamped to roadScreenY - 26px so NEVER underground!
         ctx.textAlign = 'center';
@@ -2818,27 +2932,51 @@ export const GAME_HTML = `<!DOCTYPE html>
           var roadSy = worldToScreenY(terrainSafePeak(coin.x, 0.45), ppm);
           var sy = Math.min(rawSy, roadSy - 26);
 
-          var baseR = coin.value === 100 ? 0.33 : (coin.value === 25 ? 0.29 : 0.25);
-          var rPx = Math.max(9, baseR * ppm);
+          var baseR = coin.value === 100 ? 0.36 : (coin.value === 25 ? 0.31 : 0.27);
+          var rPx = Math.max(10, baseR * ppm);
 
-          ctx.fillStyle = coin.value === 100 ? '#ffbe2e' : (coin.value === 25 ? '#f7b731' : '#e6a825');
-          ctx.strokeStyle = '#fff0b3';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(sx, sy, rPx, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          if (coinImg) {
+            // Subtle sparkle glow behind coin sprite
+            var spPulse = 0.72 + 0.28 * Math.sin(worldClockSec * 5.2 + coin.phase);
+            var cGlow = ctx.createRadialGradient(sx, sy, 1, sx, sy, rPx * 1.45);
+            cGlow.addColorStop(0, 'rgba(255, 226, 110, ' + (0.34 * spPulse).toFixed(3) + ')');
+            cGlow.addColorStop(1, 'rgba(255, 210, 60, 0)');
+            ctx.fillStyle = cGlow;
+            ctx.beginPath();
+            ctx.arc(sx, sy, rPx * 1.45, 0, Math.PI * 2);
+            ctx.fill();
 
-          ctx.strokeStyle = 'rgba(138, 83, 0, 0.45)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(sx, sy, rPx * 0.74, 0, Math.PI * 2);
-          ctx.stroke();
+            var dPx = rPx * 2.15;
+            ctx.drawImage(coinImg, sx - dPx * 0.5, sy - dPx * 0.5, dPx, dPx);
 
-          ctx.fillStyle = '#4a2c00';
-          var fontPx = Math.max(8, Math.round(rPx * (coin.value === 100 ? 0.72 : 0.85)));
-          ctx.font = '800 ' + fontPx + 'px system-ui, -apple-system, sans-serif';
-          ctx.fillText(String(coin.value), sx, sy + 0.5);
+            if (coin.value >= 25) {
+              ctx.font = '900 9px system-ui, -apple-system, sans-serif';
+              ctx.strokeStyle = 'rgba(15, 20, 30, 0.85)';
+              ctx.lineWidth = 2.5;
+              ctx.strokeText(String(coin.value), sx, sy + rPx * 0.95);
+              ctx.fillStyle = '#ffe58f';
+              ctx.fillText(String(coin.value), sx, sy + rPx * 0.95);
+            }
+          } else {
+            ctx.fillStyle = coin.value === 100 ? '#ffbe2e' : (coin.value === 25 ? '#f7b731' : '#e6a825');
+            ctx.strokeStyle = '#fff0b3';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(sx, sy, rPx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(138, 83, 0, 0.45)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(sx, sy, rPx * 0.74, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.fillStyle = '#4a2c00';
+            var fontPx = Math.max(8, Math.round(rPx * (coin.value === 100 ? 0.72 : 0.85)));
+            ctx.font = '800 ' + fontPx + 'px system-ui, -apple-system, sans-serif';
+            ctx.fillText(String(coin.value), sx, sy + 0.5);
+          }
         }
 
         // 2. Red Fuel Canisters
@@ -2850,55 +2988,61 @@ export const GAME_HTML = `<!DOCTYPE html>
           var fsx = worldToScreenX(can.x, ppm);
           var fsy = Math.min(
             worldToScreenY(can.y + fBob, ppm),
-            worldToScreenY(terrainSafePeak(can.x, 0.4), ppm) - 22
+            worldToScreenY(terrainSafePeak(can.x, 0.4), ppm) - 24
           );
           var cw = Math.max(16, 0.54 * ppm);
-          var ch = Math.max(20, 0.66 * ppm);
+          var ch = Math.max(22, 0.72 * ppm);
 
-          var canGlow = ctx.createRadialGradient(fsx, fsy, 2, fsx, fsy, ch * 1.15);
-          canGlow.addColorStop(0, 'rgba(255, 82, 82, 0.34)');
+          var fPulse = 0.84 + 0.16 * Math.sin(worldClockSec * 4.4 + can.phase);
+          var canGlow = ctx.createRadialGradient(fsx, fsy, 2, fsx, fsy, ch * 1.15 * fPulse);
+          canGlow.addColorStop(0, 'rgba(255, 82, 82, 0.42)');
           canGlow.addColorStop(1, 'rgba(255, 82, 82, 0)');
           ctx.fillStyle = canGlow;
           ctx.beginPath();
-          ctx.arc(fsx, fsy, ch * 1.15, 0, Math.PI * 2);
+          ctx.arc(fsx, fsy, ch * 1.15 * fPulse, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.save();
-          ctx.translate(fsx, fsy);
+          if (fuelImg) {
+            var fSize = Math.max(28, 0.98 * ppm);
+            ctx.drawImage(fuelImg, fsx - fSize * 0.5, fsy - fSize * 0.5, fSize, fSize);
+          } else {
+            ctx.save();
+            ctx.translate(fsx, fsy);
 
-          ctx.fillStyle = '#ffd166';
-          ctx.fillRect(cw * 0.16, -ch * 0.64, cw * 0.22, ch * 0.18);
-          ctx.strokeStyle = '#b71c1c';
-          ctx.lineWidth = Math.max(2, cw * 0.12);
-          ctx.beginPath();
-          ctx.moveTo(-cw * 0.30, -ch * 0.48);
-          ctx.lineTo(-cw * 0.30, -ch * 0.60);
-          ctx.lineTo(cw * 0.06, -ch * 0.60);
-          ctx.lineTo(cw * 0.06, -ch * 0.48);
-          ctx.stroke();
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(cw * 0.16, -ch * 0.64, cw * 0.22, ch * 0.18);
+            ctx.strokeStyle = '#b71c1c';
+            ctx.lineWidth = Math.max(2, cw * 0.12);
+            ctx.beginPath();
+            ctx.moveTo(-cw * 0.30, -ch * 0.48);
+            ctx.lineTo(-cw * 0.30, -ch * 0.60);
+            ctx.lineTo(cw * 0.06, -ch * 0.60);
+            ctx.lineTo(cw * 0.06, -ch * 0.48);
+            ctx.stroke();
 
-          ctx.fillStyle = '#e53935';
-          ctx.strokeStyle = '#ffcdd2';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.rect(-cw * 0.5, -ch * 0.48, cw, ch * 0.96);
-          ctx.fill();
-          ctx.stroke();
+            ctx.fillStyle = '#e53935';
+            ctx.strokeStyle = '#ffcdd2';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.rect(-cw * 0.5, -ch * 0.48, cw, ch * 0.96);
+            ctx.fill();
+            ctx.stroke();
 
-          ctx.strokeStyle = 'rgba(115, 16, 16, 0.55)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(-cw * 0.32, -ch * 0.28);
-          ctx.lineTo(cw * 0.32, ch * 0.28);
-          ctx.moveTo(cw * 0.32, -ch * 0.28);
-          ctx.lineTo(-cw * 0.32, ch * 0.28);
-          ctx.stroke();
+            ctx.strokeStyle = 'rgba(115, 16, 16, 0.55)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(-cw * 0.32, -ch * 0.28);
+            ctx.lineTo(cw * 0.32, ch * 0.28);
+            ctx.moveTo(cw * 0.32, -ch * 0.28);
+            ctx.lineTo(-cw * 0.32, ch * 0.28);
+            ctx.stroke();
 
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(0, 0, cw * 0.20, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(0, 0, cw * 0.20, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
         }
 
         // 3. Armudu Çay Turbo Pickups
@@ -2988,15 +3132,26 @@ export const GAME_HTML = `<!DOCTYPE html>
 
       function drawWheel(w, ppm) {
         var wheelR = activeConfig.stats.wheelRadius;
-        var isNiva = activeConfig.vehicleId === 'niva4x4';
-        var isMoped = activeConfig.vehicleId === 'courier_moped';
+        var vid = activeConfig.vehicleId;
+        var layout = VEHICLE_SPRITE_LAYOUTS[vid] || VEHICLE_SPRITE_LAYOUTS.vaz07;
+        var wheelImg = getSprite(layout.wheelKey);
         var cx = worldToScreenX(w.wx, ppm);
         var cy = worldToScreenY(w.wy, ppm);
-        var rPx = wheelR * ppm;
 
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(w.rotation);
+
+        if (wheelImg) {
+          var dPx = wheelR * layout.wheelScale * ppm;
+          ctx.drawImage(wheelImg, -dPx * 0.5, -dPx * 0.5, dPx, dPx);
+          ctx.restore();
+          return;
+        }
+
+        var isNiva = vid === 'niva4x4';
+        var isMoped = vid === 'courier_moped';
+        var rPx = wheelR * ppm;
 
         ctx.fillStyle = '#15181d';
         ctx.strokeStyle = isNiva ? '#464e5a' : '#383f4a';
@@ -3500,9 +3655,29 @@ export const GAME_HTML = `<!DOCTYPE html>
       function drawVehicle(ppm) {
         var cosA = Math.cos(vehicle.angle);
         var sinA = Math.sin(vehicle.angle);
+        var st = activeConfig.stats;
+        var vid = activeConfig.vehicleId;
+        var layout = VEHICLE_SPRITE_LAYOUTS[vid] || VEHICLE_SPRITE_LAYOUTS.vaz07;
+        var chassisImg = getSprite(layout.chassisKey);
+        var driverImg = getSprite('driver');
 
         var carSx = worldToScreenX(vehicle.x, ppm);
         var carSy = worldToScreenY(vehicle.y, ppm);
+
+        // 0. Draw compact suspension coilover struts behind wheels & chassis arches
+        for (var sIdx = 0; sIdx < 2; sIdx++) {
+          var sw = vehicle.wheels[sIdx];
+          var smx = vehicle.x + sw.mountX * cosA - sw.mountY * sinA;
+          var smy = vehicle.y + sw.mountX * sinA + sw.mountY * cosA;
+          drawSuspensionStrut(
+            worldToScreenX(smx, ppm),
+            worldToScreenY(smy, ppm),
+            worldToScreenX(sw.wx, ppm),
+            worldToScreenY(sw.wy, ppm),
+            sw.loadRatio,
+            ppm
+          );
+        }
 
         ctx.save();
         ctx.translate(carSx, carSy);
@@ -3511,11 +3686,82 @@ export const GAME_HTML = `<!DOCTYPE html>
         function lx(m) { return m * ppm; }
         function ly(m) { return -m * ppm; }
 
-        var vid = activeConfig.vehicleId;
-        if (vid === 'niva4x4') drawNiva4x4Body(ppm, lx, ly);
-        else if (vid === 'baku_taxi') drawBakuTaxiBody(ppm, lx, ly);
-        else if (vid === 'courier_moped') drawCourierMopedBody(ppm, lx, ly);
-        else drawVaz07Body(ppm, lx, ly);
+        if (chassisImg) {
+          var wheelbaseM = st.frontMountX - st.rearMountX;
+          var spW_m = wheelbaseM / (layout.uFront - layout.uRear);
+          var spH_m = spW_m * (chassisImg.naturalHeight / chassisImg.naturalWidth);
+          var wheelRestY = st.mountY - st.strutRest;
+
+          var leftM = st.rearMountX - layout.uRear * spW_m;
+          var topM = wheelRestY + layout.vWheel * spH_m;
+
+          var leftPx = lx(leftM);
+          var topPx = ly(topM);
+          var wPx = spW_m * ppm;
+          var hPx = spH_m * ppm;
+
+          // Subtle headlight beam behind front grille into Baku twilight/daytime
+          var hlX_m = leftM + layout.headlightU * spW_m;
+          var hlY_m = topM - layout.headlightV * spH_m;
+          drawHeadlightBeam(hlX_m, hlY_m, ppm, lx, ly);
+
+          // Dark recessed wheel-arch shadow backing so sky doesn't peek behind fender gaps
+          if (layout.hasArches) {
+            var archBackR = st.wheelRadius * 1.15 * ppm;
+            ctx.fillStyle = '#11151b';
+            ctx.beginPath();
+            ctx.arc(lx(st.rearMountX), ly(wheelRestY), archBackR, Math.PI, 0, false);
+            ctx.arc(lx(st.frontMountX), ly(wheelRestY), archBackR, Math.PI, 0, false);
+            ctx.fill();
+          }
+
+          // 1. CRITICAL RENDER ORDER: Draw DRIVER sprite first (inside open window / on moped seat)
+          if (driverImg) {
+            var drvW = wPx * layout.drvSizeFrac;
+            var drvH = drvW * (driverImg.naturalHeight / driverImg.naturalWidth);
+            var drvCx = leftPx + layout.drvU * wPx + vehicle.headBobX * ppm * 0.95;
+            var drvCy = topPx + layout.drvV * hPx - vehicle.headBobY * ppm * 0.95;
+            // Subtle head lean backward under QAZ, forward under ƏYLƏC + G-force inertia
+            var accelLean = (controls.brake - controls.throttle) * 0.085 - vehicle.headBobX * 1.35;
+
+            ctx.save();
+            ctx.translate(drvCx, drvCy);
+            ctx.rotate(clamp(accelLean, -0.22, 0.22));
+            ctx.drawImage(driverImg, -drvW * 0.5, -drvH * 0.5, drvW, drvH);
+            ctx.restore();
+          }
+
+          // 2. Draw CHASSIS sprite cleanly aligned to physics body & wheel arches
+          ctx.drawImage(chassisImg, leftPx, topPx, wPx, hPx);
+
+          // Red brake-light glow overlaid at taillight coordinate when ƏYLƏC is pressed
+          if (controls.brake > 0 && !vehicle.gameOver) {
+            var tlX = leftPx + layout.taillightU * wPx;
+            var tlY = topPx + layout.taillightV * hPx;
+            var glowR = ppm * 0.46;
+            var tailGlow = ctx.createRadialGradient(tlX, tlY, 1, tlX, tlY, glowR);
+            tailGlow.addColorStop(0, 'rgba(255, 56, 43, 0.78)');
+            tailGlow.addColorStop(0.5, 'rgba(255, 40, 30, 0.28)');
+            tailGlow.addColorStop(1, 'rgba(255, 40, 30, 0)');
+            ctx.fillStyle = tailGlow;
+            ctx.beginPath();
+            ctx.arc(tlX, tlY, glowR, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Tiny AZ custom license plate detail
+          drawTinyLicensePlate(
+            leftPx + layout.plateU * wPx,
+            topPx + layout.plateV * hPx,
+            ppm
+          );
+        } else {
+          // Procedural fallback while sprite images decode
+          if (vid === 'niva4x4') drawNiva4x4Body(ppm, lx, ly);
+          else if (vid === 'baku_taxi') drawBakuTaxiBody(ppm, lx, ly);
+          else if (vid === 'courier_moped') drawCourierMopedBody(ppm, lx, ly);
+          else drawVaz07Body(ppm, lx, ly);
+        }
 
         if (vehicle.turboTimer > 0 && !vehicle.gameOver) {
           ctx.strokeStyle = 'rgba(255, 206, 74, 0.55)';
@@ -3540,20 +3786,7 @@ export const GAME_HTML = `<!DOCTYPE html>
 
         ctx.restore();
 
-        for (var i = 0; i < 2; i++) {
-          var w = vehicle.wheels[i];
-          var mx = vehicle.x + w.mountX * cosA - w.mountY * sinA;
-          var my = vehicle.y + w.mountX * sinA + w.mountY * cosA;
-          drawSuspensionStrut(
-            worldToScreenX(mx, ppm),
-            worldToScreenY(my, ppm),
-            worldToScreenX(w.wx, ppm),
-            worldToScreenY(w.wy, ppm),
-            w.loadRatio,
-            ppm
-          );
-        }
-
+        // 3. Draw 2 rotating WHEEL sprites on top centered on live physics wheel positions
         drawWheel(vehicle.wheels[0], ppm);
         drawWheel(vehicle.wheels[1], ppm);
       }

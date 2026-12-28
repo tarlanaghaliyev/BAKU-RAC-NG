@@ -16,7 +16,7 @@
       "package": "com.yoxus.baku",
       "adaptiveIcon": {
         "backgroundColor": "#1B1F24",
-        "foregroundImage": "./assets/android-icon-foreground.png",
+        "foregroundImage": "./assets/icon.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
