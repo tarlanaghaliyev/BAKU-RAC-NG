@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DailyBonusModal } from './src/components/DailyBonusModal';
 import { DailyTasksModal } from './src/components/DailyTasksModal';
+import { LocalMissionsModal } from './src/components/LocalMissionsModal';
 import { SettingsModal } from './src/components/SettingsModal';
 import { PRELOAD_BOOT_ASSETS, UI_ASSETS } from './src/data/assets';
 import { getMapById } from './src/data/maps';
@@ -23,6 +24,7 @@ import type {
   AppSettings,
   LicensePlateId,
   MapId,
+  MissionId,
   SavedProfile,
   TestDriveConfig,
   UpgradeKey,
@@ -44,6 +46,8 @@ export default function App() {
   const [screen, setScreen] = useState<AppScreen>('menu');
   const [garageTab, setGarageTab] = useState<GarageTab>('upgrades');
   const [testDrive, setTestDrive] = useState<TestDriveConfig | null>(null);
+  const [activeMissionId, setActiveMissionId] = useState<MissionId | null>(null);
+  const [missionsModalOpen, setMissionsModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dailyTasksOpen, setDailyTasksOpen] = useState(false);
   const [dailyBonusOpen, setDailyBonusOpen] = useState(false);
@@ -390,13 +394,17 @@ export default function App() {
       finalDistance: number,
       finalRunCoins: number,
       finalRunBlackGold: number = 0,
-      isTestDriveRun: boolean = false
+      isTestDriveRun: boolean = false,
+      completedMissionId?: MissionId
     ): { nextProfile: SavedProfile; isNewRecord: boolean } => {
       const cur = profileRef.current;
       const effectiveMapId = isTestDriveRun && testDrive?.mapId ? testDrive.mapId : cur.selectedMapId;
       const prevBest = cur.bestDistanceByMap[effectiveMapId] ?? 0;
       const isNewRecord =
-        !isTestDriveRun && finalDistance > prevBest && finalDistance > 0;
+        !isTestDriveRun &&
+        !activeMissionId &&
+        finalDistance > prevBest &&
+        finalDistance > 0;
       const awardedCoins = isTestDriveRun
         ? Math.round(Math.max(0, finalRunCoins) * 0.5)
         : Math.max(0, finalRunCoins);
@@ -413,26 +421,33 @@ export default function App() {
           : t
       );
 
+      const nextCompletedMissions =
+        completedMissionId && !cur.completedMissions.includes(completedMissionId)
+          ? [...cur.completedMissions, completedMissionId]
+          : cur.completedMissions;
+
       const nextProfile: SavedProfile = {
         ...cur,
         totalCoins: cur.totalCoins + awardedCoins,
         blackGold: cur.blackGold + Math.max(0, finalRunBlackGold),
+        completedMissions: nextCompletedMissions,
         dailyTasks: {
           ...cur.dailyTasks,
           tasks: updatedTasks,
         },
-        bestDistanceByMap: isTestDriveRun
-          ? cur.bestDistanceByMap
-          : {
-              ...cur.bestDistanceByMap,
-              [effectiveMapId]: Math.max(prevBest, finalDistance),
-            },
+        bestDistanceByMap:
+          isTestDriveRun || activeMissionId
+            ? cur.bestDistanceByMap
+            : {
+                ...cur.bestDistanceByMap,
+                [effectiveMapId]: Math.max(prevBest, finalDistance),
+              },
       };
 
       persistProfile(nextProfile);
       return { nextProfile, isNewRecord };
     },
-    [persistProfile, testDrive]
+    [activeMissionId, persistProfile, testDrive]
   );
 
   const handleLaunchGame = useCallback(() => {
@@ -440,6 +455,7 @@ export default function App() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
     setTestDrive(null);
+    setActiveMissionId(null);
     setScreen('game');
   }, []);
 
@@ -447,7 +463,18 @@ export default function App() {
     if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
+    setActiveMissionId(null);
     setTestDrive(cfg);
+    setScreen('game');
+  }, []);
+
+  const handleStartMission = useCallback((missionId: MissionId) => {
+    if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
+    setMissionsModalOpen(false);
+    setTestDrive(null);
+    setActiveMissionId(missionId);
     setScreen('game');
   }, []);
 
@@ -455,6 +482,7 @@ export default function App() {
     (tab: GarageTab = 'upgrades') => {
       fireSelectionHaptic();
       setTestDrive(null);
+      setActiveMissionId(null);
       setGarageTab(tab);
       setScreen('garage');
     },
@@ -480,6 +508,7 @@ export default function App() {
   const handleReturnHome = useCallback(() => {
     fireSelectionHaptic();
     setTestDrive(null);
+    setActiveMissionId(null);
     setScreen('menu');
   }, [fireSelectionHaptic]);
 
@@ -506,6 +535,7 @@ export default function App() {
                 onPlay={handleLaunchGame}
                 onOpenGarage={() => handleOpenGarage('upgrades')}
                 onOpenMaps={() => handleOpenGarage('maps')}
+                onOpenMissions={() => setMissionsModalOpen(true)}
                 onOpenDailyTasks={() => setDailyTasksOpen(true)}
                 onOpenDailyBonus={() => setDailyBonusOpen(true)}
                 onToggleSound={handleToggleSound}
@@ -533,6 +563,7 @@ export default function App() {
               <GameScreen
                 profile={profile}
                 testDrive={testDrive}
+                activeMissionId={activeMissionId}
                 onCommitRun={handleCommitRun}
                 onSpendBlackGold={handleSpendBlackGold}
                 onRecordDailyProgress={handleRecordDailyProgress}
@@ -549,6 +580,13 @@ export default function App() {
               onUpdateSettings={handleUpdateSettings}
               onResetProgress={handleResetProgress}
               onClose={() => setSettingsOpen(false)}
+            />
+
+            <LocalMissionsModal
+              visible={missionsModalOpen}
+              completedMissions={profile.completedMissions}
+              onStartMission={handleStartMission}
+              onClose={() => setMissionsModalOpen(false)}
             />
 
             <DailyTasksModal

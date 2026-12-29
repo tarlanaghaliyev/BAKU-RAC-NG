@@ -1081,8 +1081,41 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       nextLandmarkX = 75;
       nextRadarX = 155;
       nextMilestoneDist = 200;
+
+      // Reset Local Missions state
+      melons = [
+        { intact: true, offsetX: -0.26, tilt: 0, vel: 0 },
+        { intact: true, offsetX: 0, tilt: 0, vel: 0 },
+        { intact: true, offsetX: 0.26, tilt: 0, vel: 0 },
+      ];
+      fallingMelons = [];
+      melonPopCooldown = 0;
+      lastLandingImpactVy = 0;
+      var wStartX = 122;
+      weddingCar = {
+        x: wStartX,
+        y: terrainHeight(wStartX),
+        angle: 0,
+        speed: 13.6,
+        wheelRot: 0,
+        hornTimer: 2.2,
+      };
+      weddingTimeLeft = 45.0;
+      weddingHoldTime = 0.0;
+      weddingHornBubbles = [];
+
       spawnWorldAhead(car.x + 190);
     }
+
+    var melons = [];
+    var fallingMelons = [];
+    var melonPopCooldown = 0;
+    var MELON_TARGET_DIST = 500;
+    var lastLandingImpactVy = 0;
+    var weddingCar = { x: 122, y: 0, angle: 0, speed: 13.6, wheelRot: 0, hornTimer: 2.2 };
+    var weddingTimeLeft = 45.0;
+    var weddingHoldTime = 0.0;
+    var weddingHornBubbles = [];
 
     function snapshotPrevState() {
       prevCar.x = car.x; prevCar.y = car.y; prevCar.angle = car.angle;
@@ -1100,7 +1133,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       }
     }
 
-    function triggerGameOver(reason) {
+    function triggerGameOver(reason, extra) {
       if (isGameOver) return;
       isGameOver = true;
       gameOverReason = reason;
@@ -1111,21 +1144,30 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         AudioEngine.playCrash();
       }
       var snapshotUri = capturePolaroidSnapshot();
+      var payload = {
+        reason: reason,
+        distance: frozenDistance,
+        maxDistance: maxDistance,
+        runCoins: runCoins,
+        runBlackGold: runBlackGold,
+        coinBreakdown: {
+          road: roadCoins,
+          stuntsAndMilestones: stuntMilestoneCoins,
+          radar: radarCoins,
+        },
+        snapshotUri: snapshotUri || undefined,
+      };
+      if (extra) {
+        if (extra.missionId) payload.missionId = extra.missionId;
+        if (typeof extra.missionSuccess === 'boolean') payload.missionSuccess = extra.missionSuccess;
+        if (extra.missionTitle) payload.missionTitle = extra.missionTitle;
+        if (extra.missionSubtitle) payload.missionSubtitle = extra.missionSubtitle;
+        if (typeof extra.missionBonusCoins === 'number') payload.missionBonusCoins = extra.missionBonusCoins;
+        if (typeof extra.missionBonusBlackGold === 'number') payload.missionBonusBlackGold = extra.missionBonusBlackGold;
+      }
       postToRN({
         type: 'GAME_OVER',
-        payload: {
-          reason: reason,
-          distance: frozenDistance,
-          maxDistance: maxDistance,
-          runCoins: runCoins,
-          runBlackGold: runBlackGold,
-          coinBreakdown: {
-            road: roadCoins,
-            stuntsAndMilestones: stuntMilestoneCoins,
-            radar: radarCoins,
-          },
-          snapshotUri: snapshotUri || undefined,
-        },
+        payload: payload,
       });
     }
 
@@ -1197,6 +1239,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       var vTan = mvx * n.tx + mvy * n.ty;
 
       if (!wasGrounded && vNorm < -3.0) {
+        if (-vNorm > lastLandingImpactVy) lastLandingImpactVy = -vNorm;
         var impact = Math.min(1, (-vNorm - 2.6) / 9.0);
         AudioEngine.playBump(impact);
         // Proportional landing micro-shake (2–6px, decays cleanly in ~180ms)
@@ -1728,6 +1771,171 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
+      // Local Missions Simulation (Watermelon Delivery & Wedding Convoy)
+      if (activeConfig.missionId === 'mission_watermelon') {
+        if (melonPopCooldown > 0) melonPopCooldown = Math.max(0, melonPopCooldown - dt);
+        var intactCount = 0;
+        for (var mi = 0; mi < melons.length; mi++) {
+          var mel = melons[mi];
+          if (!mel.intact) continue;
+          intactCount++;
+          // Local inertia/tilt driven by vehicle pitch, angular velocity, and landing impact
+          var targetTilt = Math.max(-0.45, Math.min(0.45, -car.angle * 0.55 - car.omega * 0.14));
+          mel.vel += ((targetTilt - mel.tilt) * 42 - mel.vel * 6.5) * dt;
+          mel.tilt += mel.vel * dt;
+        }
+
+        if (!isGameOver && intactCount > 0 && melonPopCooldown <= 0) {
+          var harshTilt = Math.abs(car.angle) > 0.87;
+          var harshLand = lastLandingImpactVy > 7.2;
+          var violentBump = Math.abs(car.omega) > 3.75;
+          if (harshTilt || harshLand || violentBump) {
+            for (var pi = melons.length - 1; pi >= 0; pi--) {
+              if (melons[pi].intact) {
+                melons[pi].intact = false;
+                intactCount--;
+                melonPopCooldown = 0.72;
+                var popDir = car.angle >= 0 ? -1 : 1;
+                fallingMelons.push({
+                  x: car.x + melons[pi].offsetX * Math.cos(car.angle),
+                  y: car.y + 1.05,
+                  vx: car.vx * 0.55 + popDir * (2.6 + Math.random() * 1.4),
+                  vy: Math.max(3.6, car.vy * 0.4 + 4.2),
+                  rot: 0,
+                  vrot: popDir * (5 + Math.random() * 4),
+                });
+                AudioEngine.playBump(0.85);
+                cam.shake = Math.max(cam.shake, 0.22);
+                if (intactCount > 0) {
+                  addPopup(car.x, car.y + 2.2, '🍉 QARPİZ DÜŞDÜ! ' + intactCount + ' qaldı', '#FCA5A5', 1.15, true);
+                } else {
+                  addPopup(car.x, car.y + 2.2, '🍉 BÜTÜN QARPIZLAR DÜŞDÜ!', '#F87171', 1.2, true);
+                  triggerGameOver('MISSION_FAILED', {
+                    missionId: 'mission_watermelon',
+                    missionSuccess: false,
+                    missionTitle: 'BÜTÜN QARPIZLAR DÜŞDÜ!',
+                    missionSubtitle: 'Enişlərdə əyləcdən istifadə et və qarpızları qoru.',
+                  });
+                }
+                break;
+              }
+            }
+          }
+        }
+        lastLandingImpactVy = 0;
+
+        // Update tumbling falling watermelons & juicy ground burst
+        for (var fi = fallingMelons.length - 1; fi >= 0; fi--) {
+          var fm = fallingMelons[fi];
+          fm.vy += GRAVITY * dt;
+          fm.x += fm.vx * dt;
+          fm.y += fm.vy * dt;
+          fm.rot += fm.vrot * dt;
+          var fmGround = terrainHeight(fm.x) + 0.16;
+          if (fm.y <= fmGround) {
+            var splashN = lowFpsMode ? 8 : 16;
+            for (var sp = 0; sp < splashN; sp++) {
+              var sA = Math.PI * (0.12 + Math.random() * 0.76);
+              var sV = 2.2 + Math.random() * 4.4;
+              var sCol = sp % 5 === 0 ? '#111827' : sp % 4 === 0 ? '#16A34A' : (sp % 2 === 0 ? '#EF4444' : '#DC2626');
+              spawnParticle(
+                fm.x, fmGround,
+                Math.cos(sA) * sV, Math.sin(sA) * sV + 1.0,
+                3.0 + Math.random() * 2.8,
+                sCol, 0.65, 0.75, false
+              );
+            }
+            AudioEngine.playBump(0.55);
+            fallingMelons.splice(fi, 1);
+          }
+        }
+
+        // Check 500m Bazar finish gate
+        if (!isGameOver && intactCount > 0 && car.x >= MELON_TARGET_DIST + 2) {
+          var mCoins = intactCount >= 3 ? 900 : intactCount === 2 ? 500 : 250;
+          var mBG = intactCount >= 3 ? 4 : intactCount === 2 ? 2 : 1;
+          runCoins += mCoins;
+          stuntMilestoneCoins += mCoins;
+          runBlackGold += mBG;
+          AudioEngine.playMilestone();
+          burstConfetti(car.x, car.y + 1.6);
+          addPopup(car.x, car.y + 2.4, '🍉 BAZARA ÇATDIN! +' + mCoins + ' · +' + mBG + ' QARA QIZIL', '#4ADE80', 1.18, true);
+          triggerGameOver('MISSION_COMPLETE', {
+            missionId: 'mission_watermelon',
+            missionSuccess: true,
+            missionTitle: '🍉 BAZARA ÇATDIN!',
+            missionSubtitle: intactCount + '/3 qarpız salamat çatdırıldı! (+' + mCoins + ' Qəpik, +' + mBG + ' Qara Qızıl)',
+            missionBonusCoins: mCoins,
+            missionBonusBlackGold: mBG,
+          });
+        }
+      } else if (activeConfig.missionId === 'mission_wedding') {
+        if (!isGameOver) {
+          var slopeNow = (terrainHeight(weddingCar.x + 1.0) - terrainHeight(weddingCar.x - 1.0)) * 0.5;
+          var targetAng = Math.atan(slopeNow);
+          weddingCar.angle += (targetAng - weddingCar.angle) * Math.min(1, 8 * dt);
+          // Catchable cruising pace (~46-54 km/h, easing slightly on steep uphills)
+          var targetSpd = Math.max(11.8, Math.min(15.2, 13.7 - slopeNow * 3.8));
+          weddingCar.speed += (targetSpd - weddingCar.speed) * Math.min(1, 3.5 * dt);
+          weddingCar.x += weddingCar.speed * dt;
+          weddingCar.y = terrainHeight(weddingCar.x);
+          weddingCar.wheelRot -= (weddingCar.speed / 0.42) * dt;
+
+          weddingCar.hornTimer -= dt;
+          if (weddingCar.hornTimer <= 0) {
+            weddingCar.hornTimer = 4.6 + Math.random() * 2.8;
+            weddingHornBubbles.push({
+              x: weddingCar.x,
+              y: weddingCar.y + 2.1,
+              life: 1.8,
+              maxLife: 1.8,
+            });
+            if (Math.abs(weddingCar.x - car.x) < 42) {
+              AudioEngine.playCoin();
+            }
+          }
+
+          weddingTimeLeft = Math.max(0, weddingTimeLeft - dt);
+          var gapM = weddingCar.x - car.x;
+          if (Math.abs(gapM) <= 25) {
+            weddingHoldTime += dt;
+            if (weddingHoldTime >= 3.0) {
+              runCoins += 800;
+              stuntMilestoneCoins += 800;
+              runBlackGold += 3;
+              AudioEngine.playMilestone();
+              burstConfetti(car.x + 1.5, car.y + 1.8);
+              addPopup(car.x, car.y + 2.4, '🎊 KARVANA ÇATDIN! +800 · +3 QARA QIZIL', '#FDE047', 1.18, true);
+              triggerGameOver('MISSION_COMPLETE', {
+                missionId: 'mission_wedding',
+                missionSuccess: true,
+                missionTitle: '🎊 KARVANA ÇATDIN!',
+                missionSubtitle: 'Bəzəkli toy karvanı ilə 3 saniyə yan-yana sürdün! (+800 Qəpik, +3 Qara Qızıl)',
+                missionBonusCoins: 800,
+                missionBonusBlackGold: 3,
+              });
+            }
+          } else {
+            weddingHoldTime = Math.max(0, weddingHoldTime - dt * 0.55);
+          }
+
+          if (weddingTimeLeft <= 0 && !isGameOver) {
+            triggerGameOver('MISSION_FAILED', {
+              missionId: 'mission_wedding',
+              missionSuccess: false,
+              missionTitle: 'KARVAN UZAQLAŞDI!',
+              missionSubtitle: '45 saniyə ərzində karvana çata bilmədin. Qazı bas!',
+            });
+          }
+        }
+
+        for (var hb = weddingHornBubbles.length - 1; hb >= 0; hb--) {
+          weddingHornBubbles[hb].life -= dt;
+          weddingHornBubbles[hb].y += 0.9 * dt;
+          if (weddingHornBubbles[hb].life <= 0) weddingHornBubbles.splice(hb, 1);
+        }
+      }
+
       // Particles & popups update
       for (var p = particles.length - 1; p >= 0; p--) {
         var pt = particles[p];
@@ -1793,6 +2001,25 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       if (hudTimer >= 0.1) {
         hudTimer = 0;
         var distOut = isGameOver ? frozenDistance : Math.max(0, Math.floor(car.x - 2));
+        var missionHudPayload = undefined;
+        if (activeConfig.missionId === 'mission_watermelon') {
+          var mLeft = 0;
+          for (var mc = 0; mc < melons.length; mc++) if (melons[mc].intact) mLeft++;
+          missionHudPayload = {
+            missionId: 'mission_watermelon',
+            melonsLeft: mLeft,
+            targetDistance: MELON_TARGET_DIST,
+          };
+        } else if (activeConfig.missionId === 'mission_wedding') {
+          var wGap = Math.max(0, Math.round(weddingCar.x - car.x));
+          missionHudPayload = {
+            missionId: 'mission_wedding',
+            convoyDistance: wGap,
+            timeRemaining: Number(weddingTimeLeft.toFixed(1)),
+            holdProgress: Number(weddingHoldTime.toFixed(2)),
+            inConvoyZone: Math.abs(weddingCar.x - car.x) <= 25,
+          };
+        }
         postToRN({
           type: 'HUD_UPDATE',
           payload: {
@@ -1810,6 +2037,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             inMud: !!(rRes.inMud || fRes.inMud),
             inSnow: !!(rRes.inSnow || fRes.inSnow),
             fps: displayFps,
+            missionHud: missionHudPayload,
           },
         });
       }
@@ -2700,6 +2928,61 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
+      // 7b. Mounted Wooden Crate & 3 Striped Watermelons for "Qarpız Daşıma" mission
+      if (activeConfig.missionId === 'mission_watermelon') {
+        var isMoped = activeConfig.riderType === 'moto';
+        var crateW = isMoped ? spriteW * 0.34 : spriteW * 0.44;
+        var crateH = Math.max(12, spriteH * 0.16);
+        var crateX = isMoped
+          ? spriteLeft + spriteW * 0.04
+          : spriteLeft + spriteW * 0.28;
+        var crateY = isMoped
+          ? spriteTop + spriteH * 0.22
+          : spriteTop - crateH * 0.45;
+
+        // Draw intact striped green watermelons sitting inside the crate
+        var mRad = Math.max(7.5, crateW * 0.175);
+        for (var mi = 0; mi < melons.length; mi++) {
+          var mel = melons[mi];
+          if (!mel.intact) continue;
+          var mx = crateX + crateW * (0.2 + mi * 0.3) + mel.tilt * 8;
+          var my = crateY + 1 + Math.abs(mel.tilt) * 2;
+          ctx.save();
+          ctx.translate(mx, my);
+          ctx.rotate(mel.tilt);
+          // Green melon body
+          var mGrad = ctx.createRadialGradient(-mRad * 0.25, -mRad * 0.3, 1, 0, 0, mRad);
+          mGrad.addColorStop(0, '#4ADE80');
+          mGrad.addColorStop(0.55, '#16A34A');
+          mGrad.addColorStop(1, '#14532D');
+          ctx.fillStyle = mGrad;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, mRad * 1.08, mRad * 0.92, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Dark green stripes
+          ctx.strokeStyle = '#052E16';
+          ctx.lineWidth = 1.6;
+          for (var st = -1; st <= 1; st++) {
+            ctx.beginPath();
+            ctx.arc(st * mRad * 0.36, 0, mRad * 0.72, -Math.PI * 0.42, Math.PI * 0.42);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Wooden slatted crate front frame
+        ctx.save();
+        ctx.fillStyle = '#92400E';
+        ctx.strokeStyle = '#451A03';
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(crateX, crateY, crateW, crateH);
+        ctx.strokeRect(crateX, crateY, crateW, crateH);
+        ctx.fillStyle = '#B45309';
+        ctx.fillRect(crateX + 2, crateY + 2, crateW - 4, crateH * 0.34);
+        ctx.fillRect(crateX + 2, crateY + crateH * 0.56, crateW - 4, crateH * 0.32);
+        ctx.restore();
+      }
+
       // 8. Brief golden invulnerability aura after Qara Qızıl Revive
       if (reviveInvulnTimer > 0 && !isGameOver) {
         var shieldPulse = 0.45 + 0.35 * Math.sin(simTime * 18);
@@ -3011,6 +3294,186 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       }
     }
 
+    function drawMissionWorld(camX, camY, ppm) {
+      if (activeConfig.missionId === 'mission_watermelon') {
+        // 1. Festive 500m BAZAR FİNİŞ gate
+        var gateX = MELON_TARGET_DIST + 2;
+        var gateGroundY = terrainHeight(gateX);
+        var gPt = worldToScreen(gateX, gateGroundY, camX, camY, ppm);
+        if (gPt.sx > -140 && gPt.sx < width + 140) {
+          var poleH = Math.max(88, 3.2 * ppm);
+          var spanW = Math.max(92, 3.1 * ppm);
+          ctx.save();
+          // Twin festive striped poles
+          ctx.fillStyle = '#B45309';
+          ctx.fillRect(gPt.sx - spanW * 0.5 - 5, gPt.sy - poleH, 10, poleH + 6);
+          ctx.fillRect(gPt.sx + spanW * 0.5 - 5, gPt.sy - poleH, 10, poleH + 6);
+          // Banner header
+          var banH = 30;
+          ctx.fillStyle = '#15803D';
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 2.5;
+          ctx.fillRect(gPt.sx - spanW * 0.54, gPt.sy - poleH - 6, spanW * 1.08, banH);
+          ctx.strokeRect(gPt.sx - spanW * 0.54, gPt.sy - poleH - 6, spanW * 1.08, banH);
+          ctx.fillStyle = '#FEF08A';
+          ctx.font = '900 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🍉 500m BAZAR FİNİŞ 🏁', gPt.sx, gPt.sy - poleH + 9);
+          ctx.restore();
+        }
+
+        // 2. Tumbling falling watermelons
+        for (var fi = 0; fi < fallingMelons.length; fi++) {
+          var fm = fallingMelons[fi];
+          var fp = worldToScreen(fm.x, fm.y, camX, camY, ppm);
+          if (fp.sx < -40 || fp.sx > width + 40) continue;
+          var r = Math.max(9, 0.28 * ppm);
+          ctx.save();
+          ctx.translate(fp.sx, fp.sy);
+          ctx.rotate(fm.rot);
+          ctx.fillStyle = '#16A34A';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 1.08, r * 0.92, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#052E16';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.72, -Math.PI * 0.42, Math.PI * 0.42);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (activeConfig.missionId === 'mission_wedding') {
+        var wPt = worldToScreen(weddingCar.x, weddingCar.y + 0.56, camX, camY, ppm);
+        var carW = Math.max(88, 3.05 * ppm);
+        var carH = carW * 0.44;
+
+        if (wPt.sx > -140 && wPt.sx < width + 140) {
+          ctx.save();
+          ctx.translate(wPt.sx, wPt.sy);
+          ctx.rotate(-weddingCar.angle);
+
+          // Fluttering red & white silk ribbons streaming behind roof
+          for (var rb = 0; rb < 2; rb++) {
+            var wave1 = Math.sin(simTime * 11 + rb * 2.1) * 7;
+            var wave2 = Math.cos(simTime * 13 + rb * 1.5) * 9;
+            ctx.strokeStyle = rb === 0 ? '#EF4444' : '#FFFFFF';
+            ctx.lineWidth = 3.2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-carW * 0.14, -carH * 0.62 + rb * 5);
+            ctx.quadraticCurveTo(
+              -carW * 0.52, -carH * 0.75 + wave1,
+              -carW * 0.88, -carH * 0.55 + wave2
+            );
+            ctx.stroke();
+          }
+
+          // Festive white classic sedan chassis
+          ctx.fillStyle = '#F8FAFC';
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(-carW * 0.5, -carH * 0.34, carW, carH * 0.52, 7);
+          ctx.fill();
+          ctx.stroke();
+
+          // Cabin roof
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.roundRect(-carW * 0.3, -carH * 0.78, carW * 0.56, carH * 0.48, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          // Tinted cabin windows
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(-carW * 0.24, -carH * 0.7, carW * 0.2, carH * 0.32);
+          ctx.fillRect(carW * 0.0, -carH * 0.7, carW * 0.21, carH * 0.32);
+
+          // Red wedding ribbon sash across hood & roof
+          ctx.strokeStyle = '#E11D48';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-carW * 0.22, -carH * 0.78);
+          ctx.lineTo(carW * 0.46, -carH * 0.32);
+          ctx.stroke();
+
+          // Floral hood bouquet (green leaves + red/pink/gold blossoms)
+          var bqX = carW * 0.34;
+          var bqY = -carH * 0.36;
+          ctx.fillStyle = '#16A34A';
+          ctx.beginPath(); ctx.ellipse(bqX, bqY, 11, 5.5, -0.1, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#F43F5E';
+          ctx.beginPath(); ctx.arc(bqX - 4, bqY - 2, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#FDE047';
+          ctx.beginPath(); ctx.arc(bqX + 3, bqY - 3, 3.6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath(); ctx.arc(bqX, bqY + 1, 3.4, 0, Math.PI * 2); ctx.fill();
+
+          // Spinning wheels
+          var wr = carH * 0.32;
+          var wheelXs = [-carW * 0.3, carW * 0.3];
+          for (var ww = 0; ww < 2; ww++) {
+            ctx.save();
+            ctx.translate(wheelXs[ww], carH * 0.16);
+            ctx.rotate(weddingCar.wheelRot);
+            ctx.fillStyle = '#0F172A';
+            ctx.beginPath(); ctx.arc(0, 0, wr, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#E2E8F0';
+            ctx.beginPath(); ctx.arc(0, 0, wr * 0.52, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.moveTo(-wr * 0.45, 0); ctx.lineTo(wr * 0.45, 0); ctx.stroke();
+            ctx.restore();
+          }
+
+          ctx.restore();
+        } else if (weddingCar.x > car.x && !isGameOver) {
+          // Right-edge directional badge when wedding convoy is ahead off-screen
+          var aheadM = Math.max(0, Math.round(weddingCar.x - car.x));
+          var badgeX = width - 16;
+          var badgeY = height * 0.42;
+          ctx.save();
+          ctx.fillStyle = 'rgba(42, 24, 12, 0.9)';
+          ctx.strokeStyle = '#F59E0B';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(badgeX - 108, badgeY - 16, 108, 32, 10);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#FEF3C7';
+          ctx.font = '900 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🎊 KARVAN ▸ ' + aheadM + 'm', badgeX - 54, badgeY);
+          ctx.restore();
+        }
+
+        // Playful "Bip-Bip! 🎺" floating bubbles
+        for (var hb = 0; hb < weddingHornBubbles.length; hb++) {
+          var bub = weddingHornBubbles[hb];
+          var bp = worldToScreen(bub.x, bub.y, camX, camY, ppm);
+          if (bp.sx < -40 || bp.sx > width + 40) continue;
+          var ba = Math.min(1, (bub.life / bub.maxLife) * 1.6);
+          ctx.save();
+          ctx.globalAlpha = ba;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+          ctx.strokeStyle = '#E11D48';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(bp.sx - 44, bp.sy - 13, 88, 24, 10);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#0F172A';
+          ctx.font = '900 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('Bip-Bip! 🎺', bp.sx, bp.sy - 1);
+          ctx.restore();
+        }
+      }
+    }
+
     function render(alpha) {
       var camX = lerp(prevCam.x, cam.x, alpha);
       var camY = lerp(prevCam.y, cam.y, alpha);
@@ -3027,6 +3490,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       drawPropsRadarsAndFlags(camX, camY, ppm);
       drawTerrainAndBridges(camX, camY, ppm);
       drawPickups(camX, camY, ppm);
+      drawMissionWorld(camX, camY, ppm);
       drawVehicle(alpha, camX, camY, ppm);
       drawWeatherParticlesAndStreaks(camX, camY, ppm);
       drawCompactAnalogGauges();

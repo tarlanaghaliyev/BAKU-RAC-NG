@@ -24,6 +24,7 @@ interface MainMenuScreenProps {
   onPlay: () => void;
   onOpenGarage: () => void;
   onOpenMaps: () => void;
+  onOpenMissions: () => void;
   onOpenDailyTasks: () => void;
   onOpenDailyBonus: () => void;
   onToggleSound: () => void;
@@ -39,6 +40,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   onPlay,
   onOpenGarage,
   onOpenMaps,
+  onOpenMissions,
   onOpenDailyTasks,
   onOpenDailyBonus,
   onToggleSound,
@@ -99,7 +101,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
           },
         ]}
       >
-        {/* TOP ROW: Floating Logo (left) + Daily Bonus, Daily Tasks, Coin Pill, Sound & Settings (right) */}
+        {/* TOP ROW: Floating Logo (left) + Daily Bonus, Missions, Daily Tasks, Coin Pill, Sound & Settings (right) */}
         <View style={styles.topRow}>
           <Animated.View
             style={[
@@ -132,6 +134,25 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 <View style={styles.bonusDot} />
               </Pressable>
             ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Yerli Missiyalar"
+              onPress={onOpenMissions}
+              style={({ pressed }) => [
+                styles.dailyGlassBtn,
+                {
+                  borderColor: 'rgba(34, 197, 94, 0.72)',
+                  backgroundColor: 'rgba(13, 34, 30, 0.88)',
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={{ fontSize: 14 }}>🍉</Text>
+              <Text style={[styles.dailyBtnText, { color: '#BBF7D0' }]}>
+                Missiyalar
+              </Text>
+            </Pressable>
 
             <Pressable
               accessibilityRole="button"

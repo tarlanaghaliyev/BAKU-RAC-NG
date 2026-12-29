@@ -161,12 +161,15 @@ export interface MapDefinition {
   horizonFogColor: string;
 }
 
+export type MissionId = 'mission_watermelon' | 'mission_wedding';
+
 /** Resolved runtime physics/visual/audio configuration passed into the WebView builder. */
 export interface RunSimulationConfig {
   vehicleId: VehicleId;
   riderType: RiderType;
   gaugeStyle: GaugeStyle;
   mapId: MapId;
+  missionId?: MissionId;
   licensePlate: LicensePlateId;
   bestDistance: number;
   soundEnabled: boolean;
@@ -195,9 +198,23 @@ export interface RunSimulationConfig {
   horizonFogColor: string;
 }
 
-export type GameOverReason = 'CRASH' | 'OUT_OF_FUEL';
+export type GameOverReason =
+  | 'CRASH'
+  | 'OUT_OF_FUEL'
+  | 'MISSION_COMPLETE'
+  | 'MISSION_FAILED';
 export type StuntKind = 'SALTO' | 'TEKER' | 'HAVA';
 export type WindPhase = 'CALM' | 'WARNING' | 'GUST';
+
+export interface MissionHudTelemetry {
+  missionId: MissionId;
+  melonsLeft?: number;
+  targetDistance?: number;
+  convoyDistance?: number;
+  timeRemaining?: number;
+  holdProgress?: number;
+  inConvoyZone?: boolean;
+}
 
 export interface HudTelemetry {
   distance: number;
@@ -214,6 +231,7 @@ export interface HudTelemetry {
   inMud: boolean;
   inSnow: boolean;
   fps: number;
+  missionHud?: MissionHudTelemetry;
 }
 
 export interface CoinBreakdown {
@@ -230,6 +248,12 @@ export interface GameOverPayload {
   runBlackGold?: number;
   coinBreakdown?: CoinBreakdown;
   snapshotUri?: string;
+  missionId?: MissionId;
+  missionSuccess?: boolean;
+  missionTitle?: string;
+  missionSubtitle?: string;
+  missionBonusCoins?: number;
+  missionBonusBlackGold?: number;
 }
 
 export type PickupPayload =
@@ -330,6 +354,7 @@ export interface SavedProfile {
   totalCoins: number;
   blackGold: number;
   unlockedVipPlates: string[];
+  completedMissions: MissionId[];
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;
@@ -347,6 +372,10 @@ export interface SavedProfile {
 export interface GameUiState {
   isReady: boolean;
   isTestDrive: boolean;
+  activeMissionId: MissionId | null;
+  missionHud?: MissionHudTelemetry;
+  missionTitle?: string;
+  missionSubtitle?: string;
   isGameOver: boolean;
   gameOverReason: GameOverReason | null;
   isNewRecord: boolean;

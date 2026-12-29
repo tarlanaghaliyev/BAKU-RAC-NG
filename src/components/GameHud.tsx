@@ -237,8 +237,110 @@ export const GameHud: React.FC<GameHudProps> = ({
             </Text>
           </View>
 
-          {(uiState.isTestDrive || uiState.turboRemaining > 0) && !uiState.isGameOver ? (
+          {(uiState.activeMissionId || uiState.isTestDrive || uiState.turboRemaining > 0) && !uiState.isGameOver ? (
             <View style={styles.statusBadgesRow}>
+              {uiState.activeMissionId === 'mission_watermelon' ? (
+                <View
+                  style={{
+                    backgroundColor: 'rgba(13, 38, 28, 0.92)',
+                    borderColor: '#4ADE80',
+                    borderWidth: 1.2,
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 3.5,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: '#DCFCE7',
+                      fontSize: 11,
+                      fontWeight: '900',
+                      letterSpacing: 0.4,
+                    }}
+                  >
+                    🍉 Qarpız: {uiState.missionHud?.melonsLeft ?? 3}/3 · Bazar:{' '}
+                    {uiState.missionHud?.targetDistance ?? 500}m
+                  </Text>
+                </View>
+              ) : null}
+
+              {uiState.activeMissionId === 'mission_wedding' ? (
+                <View style={{ alignItems: 'center', gap: 4 }}>
+                  <View
+                    style={{
+                      backgroundColor: 'rgba(42, 24, 12, 0.92)',
+                      borderColor: '#F59E0B',
+                      borderWidth: 1.2,
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 3.5,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: '#FEF3C7',
+                        fontSize: 11,
+                        fontWeight: '900',
+                        letterSpacing: 0.4,
+                      }}
+                    >
+                      🎊 Karvana məsafə:{' '}
+                      {Math.max(0, Math.round(uiState.missionHud?.convoyDistance ?? 120))}m · ⏱️{' '}
+                      {Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45))}s
+                    </Text>
+                  </View>
+                  {uiState.missionHud?.inConvoyZone ? (
+                    <View
+                      style={{
+                        backgroundColor: 'rgba(15, 23, 42, 0.92)',
+                        borderColor: '#4ADE80',
+                        borderWidth: 1.2,
+                        borderRadius: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        minWidth: 175,
+                        gap: 3,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: '#86EFAC',
+                          fontSize: 10,
+                          fontWeight: '900',
+                          textAlign: 'center',
+                        }}
+                      >
+                        KARVANA QOŞULDUN!{' '}
+                        {Math.max(
+                          0,
+                          3 - (uiState.missionHud?.holdProgress ?? 0)
+                        ).toFixed(1)}
+                        s
+                      </Text>
+                      <View
+                        style={{
+                          height: 5,
+                          borderRadius: 3,
+                          backgroundColor: 'rgba(255,255,255,0.16)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <View
+                          style={{
+                            height: '100%',
+                            width: `${Math.min(
+                              100,
+                              ((uiState.missionHud?.holdProgress ?? 0) / 3) * 100
+                            )}%`,
+                            backgroundColor: '#4ADE80',
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
               {uiState.isTestDrive ? (
                 <View
                   style={{
@@ -431,7 +533,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </View>
       ) : null}
 
-      {/* Game Over Modal (QƏZA! / BENZİN BİTDİ!) with Rotated Polaroid Snapshot */}
+      {/* Game Over / Mission Result Modal with Rotated Polaroid Snapshot */}
       {uiState.isGameOver ? (
         <View style={styles.modalBackdrop}>
           <View
@@ -439,6 +541,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               styles.modalCard,
               uiState.snapshotUri ? styles.modalCardWide : null,
               !isCrash && styles.modalCardOutOfFuel,
+              uiState.gameOverReason === 'MISSION_COMPLETE' && {
+                borderColor: '#4ADE80',
+              },
             ]}
           >
             <View style={styles.modalHeaderRow}>
@@ -446,9 +551,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 style={[
                   styles.modalTitle,
                   !isCrash && styles.modalTitleOutOfFuel,
+                  uiState.gameOverReason === 'MISSION_COMPLETE' && {
+                    color: '#4ADE80',
+                  },
                 ]}
               >
-                {isCrash ? 'QƏZA!' : 'BENZİN BİTDİ!'}
+                {uiState.gameOverReason === 'MISSION_COMPLETE'
+                  ? uiState.missionTitle ?? 'MİSSİYA TAMAMLANDI!'
+                  : uiState.gameOverReason === 'MISSION_FAILED'
+                    ? uiState.missionTitle ?? 'MİSSİYA UĞURSUZ!'
+                    : isCrash
+                      ? 'QƏZA!'
+                      : 'BENZİN BİTDİ!'}
               </Text>
               {uiState.isNewRecord ? (
                 <View style={styles.newRecordBadge}>
@@ -457,6 +571,22 @@ export const GameHud: React.FC<GameHudProps> = ({
               ) : null}
               <AzLicensePlateBadge plate={uiState.selectedPlate} compact />
             </View>
+
+            {uiState.missionSubtitle ? (
+              <Text
+                style={{
+                  color:
+                    uiState.gameOverReason === 'MISSION_COMPLETE'
+                      ? '#BBF7D0'
+                      : '#FED7AA',
+                  fontSize: 12,
+                  fontWeight: '700',
+                  marginTop: -4,
+                }}
+              >
+                {uiState.missionSubtitle}
+              </Text>
+            ) : null}
 
             <View style={styles.modalBodyRow}>
               {uiState.snapshotUri ? (

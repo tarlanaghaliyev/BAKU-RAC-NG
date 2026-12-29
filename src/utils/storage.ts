@@ -12,6 +12,7 @@ import type {
   DailyTasksState,
   LicensePlateId,
   MapId,
+  MissionId,
   SavedProfile,
   VehicleId,
   VehicleUpgrades,
@@ -151,6 +152,7 @@ export function createDefaultProfile(): SavedProfile {
     totalCoins: 0,
     blackGold: 10,
     unlockedVipPlates: [],
+    completedMissions: [],
     selectedVehicleId: 'car_07',
     selectedMapId: 'map_bulvar',
     selectedPlate: '10-YX-007',
@@ -327,10 +329,22 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
         .map((p) => p.toUpperCase())
     : [];
 
+  const completedMissions: MissionId[] = Array.isArray(raw.completedMissions)
+    ? Array.from(
+        new Set(
+          raw.completedMissions.filter(
+            (m): m is MissionId =>
+              m === 'mission_watermelon' || m === 'mission_wedding'
+          )
+        )
+      )
+    : [];
+
   return {
     totalCoins: sanitizeDist(raw.totalCoins),
     blackGold,
     unlockedVipPlates,
+    completedMissions,
     selectedVehicleId,
     selectedMapId,
     selectedPlate,

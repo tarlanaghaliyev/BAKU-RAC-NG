@@ -14,6 +14,7 @@ import { buildGameHtml } from '../game/gameHtml';
 import type {
   GameOverReason,
   GameUiState,
+  MissionId,
   RunSimulationConfig,
   SavedProfile,
   TestDriveConfig,
@@ -24,11 +25,13 @@ import type {
 interface GameScreenProps {
   profile: SavedProfile;
   testDrive: TestDriveConfig | null;
+  activeMissionId: MissionId | null;
   onCommitRun: (
     finalDistance: number,
     finalRunCoins: number,
     finalRunBlackGold?: number,
-    isTestDrive?: boolean
+    isTestDrive?: boolean,
+    completedMissionId?: MissionId
   ) => { nextProfile: SavedProfile; isNewRecord: boolean };
   onSpendBlackGold: (amount: number) => boolean;
   onRecordDailyProgress: (kind: 'flips' | 'radars', delta: number) => void;
@@ -40,7 +43,8 @@ interface GameScreenProps {
 
 function buildRunConfig(
   profile: SavedProfile,
-  testDrive: TestDriveConfig | null
+  testDrive: TestDriveConfig | null,
+  activeMissionId: MissionId | null
 ): RunSimulationConfig {
   const activeVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
   const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
@@ -52,8 +56,12 @@ function buildRunConfig(
     riderType: vehicle.riderType ?? 'car',
     gaugeStyle: vehicle.gaugeStyle,
     mapId: activeMapId,
+    missionId: activeMissionId ?? undefined,
     licensePlate: profile.selectedPlate,
-    bestDistance: testDrive ? 0 : (profile.bestDistanceByMap[activeMapId] ?? 0),
+    bestDistance:
+      testDrive || activeMissionId
+        ? 0
+        : (profile.bestDistanceByMap[activeMapId] ?? 0),
     soundEnabled: profile.settings.soundEnabled,
     musicWindEnabled: profile.settings.musicWindEnabled,
     manualNitro: profile.settings.manualNitro,
@@ -83,17 +91,31 @@ function buildRunConfig(
 
 function createInitialUiState(
   profile: SavedProfile,
-  testDrive: TestDriveConfig | null
+  testDrive: TestDriveConfig | null,
+  activeMissionId: MissionId | null
 ): GameUiState {
   const activeVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
   const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
   return {
     isReady: false,
     isTestDrive: Boolean(testDrive),
+    activeMissionId,
+    missionHud:
+      activeMissionId === 'mission_watermelon'
+        ? { missionId: 'mission_watermelon', melonsLeft: 3, targetDistance: 500 }
+        : activeMissionId === 'mission_wedding'
+          ? {
+              missionId: 'mission_wedding',
+              convoyDistance: 120,
+              timeRemaining: 45,
+              holdProgress: 0,
+              inConvoyZone: false,
+            }
+          : undefined,
     isGameOver: false,
     gameOverReason: null,
     isNewRecord: false,
-    canRevive: true,
+    canRevive: !activeMissionId,
     snapshotUri: null,
     distance: 0,
     bestDistance: profile.bestDistanceByMap[activeMapId] ?? 0,
@@ -133,12 +155,13 @@ const WEB_NO_SELECT_STYLE =
 /**
  * Fullscreen landscape gameplay host (Native WebView on iOS/Android, borderless iframe on Web):
  * - Surgically builds lightweight HTML for ONLY the active vehicle + active map + active engine WAV
- * - Supports Free Test Drive (locked vehicles/maps) and 1x Qara Qızıl Revive
+ * - Supports Free Test Drive (locked vehicles/maps), Local Missions, and 1x Qara Qızıl Revive
  * - Clean transparent metal pedals + PC keyboard controls on Web
  */
 export const GameScreen: React.FC<GameScreenProps> = ({
   profile,
   testDrive,
+  activeMissionId,
   onCommitRun,
   onSpendBlackGold,
   onRecordDailyProgress,
@@ -159,6 +182,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const profileRef = useRef<SavedProfile>(profile);
   const testDriveRef = useRef<TestDriveConfig | null>(testDrive);
   testDriveRef.current = testDrive;
+  const activeMissionRef = useRef<MissionId | null>(activeMissionId);
+  activeMissionRef.current = activeMissionId;
   const webViewReadyRef = useRef(false);
   const latestRunMetricsRef = useRef<{
     distance: number;
@@ -182,7 +207,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [coinCombo, setCoinCombo] = useState(0);
   const coinComboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [uiState, setUiState] = useState<GameUiState>(() =>
-    createInitialUiState(profile, testDrive)
+    createInitialUiState(profile, testDrive, activeMissionId)
   );
 
   useEffect(() => {
@@ -210,12 +235,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const effectiveVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
   const effectiveMapId = testDrive?.mapId ?? profile.selectedMapId;
 
-  // Surgical per-run HTML payload (~75% lighter): memoized per active vehicle + map + upgrade levels
-  const runSignature = `${effectiveVehicleId}|${effectiveMapId}|${Boolean(testDrive)}|${JSON.stringify(
+  // Surgical per-run HTML payload (~75% lighter): memoized per active vehicle + map + mission + upgrade levels
+  const runSignature = `${effectiveVehicleId}|${effectiveMapId}|${Boolean(testDrive)}|${activeMissionId ?? ''}|${JSON.stringify(
     profile.upgradesByVehicle[effectiveVehicleId]
   )}`;
   const gameHtml = useMemo(
-    () => buildGameHtml(buildRunConfig(profileRef.current, testDriveRef.current)),
+    () =>
+      buildGameHtml(
+        buildRunConfig(
+          profileRef.current,
+          testDriveRef.current,
+          activeMissionRef.current
+        )
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [runSignature]
   );
@@ -274,33 +306,49 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, [profile, postToEngine]);
 
-  const bankCurrentRunIfNeeded = useCallback((): {
-    nextProfile: SavedProfile;
-    isNewRecord: boolean;
-  } => {
-    if (runCommittedRef.current) {
-      return { nextProfile: profileRef.current, isNewRecord: false };
-    }
+  const bankCurrentRunIfNeeded = useCallback(
+    (
+      completedMissionId?: MissionId
+    ): {
+      nextProfile: SavedProfile;
+      isNewRecord: boolean;
+    } => {
+      if (runCommittedRef.current) {
+        return { nextProfile: profileRef.current, isNewRecord: false };
+      }
 
-    const cur = profileRef.current;
-    const isTD = Boolean(testDriveRef.current);
-    const actMapId = testDriveRef.current?.mapId ?? cur.selectedMapId;
-    const prevBest = cur.bestDistanceByMap[actMapId] ?? 0;
-    const { distance, runCoins, runBlackGold } = latestRunMetricsRef.current;
-    const deltaCoins = Math.max(0, runCoins - bankedCoinsRef.current);
-    const deltaBG = Math.max(0, runBlackGold - bankedBlackGoldRef.current);
+      const cur = profileRef.current;
+      const isTD = Boolean(testDriveRef.current);
+      const actMapId = testDriveRef.current?.mapId ?? cur.selectedMapId;
+      const prevBest = cur.bestDistanceByMap[actMapId] ?? 0;
+      const { distance, runCoins, runBlackGold } = latestRunMetricsRef.current;
+      const deltaCoins = Math.max(0, runCoins - bankedCoinsRef.current);
+      const deltaBG = Math.max(0, runBlackGold - bankedBlackGoldRef.current);
 
-    if (deltaCoins > 0 || deltaBG > 0 || (!isTD && distance > prevBest)) {
-      runCommittedRef.current = true;
-      bankedCoinsRef.current = runCoins;
-      bankedBlackGoldRef.current = runBlackGold;
-      const result = onCommitRun(distance, deltaCoins, deltaBG, isTD);
-      profileRef.current = result.nextProfile;
-      return result;
-    }
+      if (
+        deltaCoins > 0 ||
+        deltaBG > 0 ||
+        Boolean(completedMissionId) ||
+        (!isTD && !activeMissionRef.current && distance > prevBest)
+      ) {
+        runCommittedRef.current = true;
+        bankedCoinsRef.current = runCoins;
+        bankedBlackGoldRef.current = runBlackGold;
+        const result = onCommitRun(
+          distance,
+          deltaCoins,
+          deltaBG,
+          isTD,
+          completedMissionId
+        );
+        profileRef.current = result.nextProfile;
+        return result;
+      }
 
-    return { nextProfile: cur, isNewRecord: false };
-  }, [onCommitRun]);
+      return { nextProfile: cur, isNewRecord: false };
+    },
+    [onCommitRun]
+  );
 
   const pushControlsImmediate = useCallback(
     (nextThrottle: 0 | 1, nextBrake: 0 | 1) => {
@@ -358,14 +406,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setNitroPressed(false);
 
     const isTD = Boolean(testDriveRef.current);
+    const activeMis = activeMissionRef.current;
     const actMapId = testDriveRef.current?.mapId ?? nextProfile.selectedMapId;
-    const mapBest = isTD ? 0 : (nextProfile.bestDistanceByMap[actMapId] ?? 0);
+    const mapBest =
+      isTD || activeMis ? 0 : (nextProfile.bestDistanceByMap[actMapId] ?? 0);
     setUiState((prev) => ({
       ...prev,
       isGameOver: false,
       gameOverReason: null,
+      missionTitle: undefined,
+      missionSubtitle: undefined,
+      missionHud:
+        activeMis === 'mission_watermelon'
+          ? { missionId: 'mission_watermelon', melonsLeft: 3, targetDistance: 500 }
+          : activeMis === 'mission_wedding'
+            ? {
+                missionId: 'mission_wedding',
+                convoyDistance: 120,
+                timeRemaining: 45,
+                holdProgress: 0,
+                inConvoyZone: false,
+              }
+            : undefined,
       isNewRecord: false,
-      canRevive: true,
+      canRevive: !activeMis,
       snapshotUri: null,
       distance: 0,
       bestDistance: nextProfile.bestDistanceByMap[actMapId] ?? 0,
@@ -539,6 +603,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             inMud: p.inMud,
             inSnow: p.inSnow,
             fps: p.fps,
+            missionHud: p.missionHud ?? prev.missionHud,
           };
         });
         return;
@@ -678,6 +743,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           runBlackGold,
           coinBreakdown,
           snapshotUri,
+          missionId,
+          missionTitle,
+          missionSubtitle,
         } = parsed.payload;
         const bestRunDist = Math.max(distance, maxDistance);
         const finalRunBG = runBlackGold ?? latestRunMetricsRef.current.runBlackGold;
@@ -688,7 +756,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         };
         setNitroPressed(false);
 
-        const committed = bankCurrentRunIfNeeded();
+        const completedMissionId =
+          reason === 'MISSION_COMPLETE'
+            ? (missionId ?? activeMissionRef.current ?? undefined)
+            : undefined;
+        const committed = bankCurrentRunIfNeeded(completedMissionId);
         const nextProfile = committed.nextProfile;
         const isNewRecord = committed.isNewRecord;
 
@@ -704,6 +776,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           ...prev,
           isGameOver: true,
           gameOverReason: reason,
+          missionTitle: missionTitle ?? prev.missionTitle,
+          missionSubtitle: missionSubtitle ?? prev.missionSubtitle,
+          canRevive:
+            reason === 'MISSION_COMPLETE' || reason === 'MISSION_FAILED'
+              ? false
+              : prev.canRevive,
           isNewRecord: prev.isGameOver ? prev.isNewRecord : isNewRecord,
           snapshotUri: snapshotUri ?? prev.snapshotUri,
           selectedPlate: nextProfile.selectedPlate,
