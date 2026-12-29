@@ -137,17 +137,21 @@ export const GameHud: React.FC<GameHudProps> = ({
     gpsTargetLabel = `Bazar: ${targetDist}m (${mult.toFixed(1)}×) · ${gpsRemainingMeters}m`;
     gpsAccent = '#4ADE80';
   } else if (uiState.activeMissionId === 'mission_wedding') {
-    const delta = uiState.missionHud?.convoyDistance ?? 120;
-    const timeLeft = Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45));
-    gpsRemainingMeters = Math.abs(Math.round(delta));
-    if (delta < -35) {
+    const delta = uiState.missionHud?.convoyDistance ?? 95;
+    const absDelta = Math.abs(Math.round(delta));
+    gpsRemainingMeters = absDelta;
+    if (absDelta <= 28) {
       gpsProgress = 1;
-      gpsTargetLabel = `⬅️ Geridə: ${gpsRemainingMeters}m (Yavaşla!) · ⏱️ ${timeLeft}s`;
+      gpsTargetLabel = '🎊 KARVANDASAN!';
+      gpsAccent = '#4ADE80';
+    } else if (delta < -28) {
+      gpsProgress = 1;
+      gpsTargetLabel = `⬅️ Geridə: ${absDelta}m (Yavaşla!)`;
       gpsAccent = '#F87171';
     } else {
-      gpsProgress = Math.max(0, Math.min(1, 1 - Math.max(0, delta) / 130));
-      gpsTargetLabel = `🎊 Karvan: ${Math.max(0, Math.round(delta))}m · ⏱️ ${timeLeft}s`;
-      gpsAccent = uiState.missionHud?.inConvoyZone ? '#4ADE80' : '#F59E0B';
+      gpsProgress = Math.max(0, Math.min(1, 1 - Math.max(0, delta) / 420));
+      gpsTargetLabel = `Karvana: ${Math.round(delta)}m`;
+      gpsAccent = delta <= 130 ? '#FDE047' : '#F59E0B';
     }
   } else {
     const d = uiState.distance;
@@ -527,62 +531,84 @@ export const GameHud: React.FC<GameHudProps> = ({
             ) : null}
           </View>
 
-          {((uiState.activeMissionId === 'mission_wedding' && uiState.missionHud?.inConvoyZone) ||
-            uiState.isTestDrive ||
-            uiState.turboRemaining > 0) &&
-          !uiState.isGameOver ? (
-            <View style={styles.statusBadgesRow}>
-              {uiState.activeMissionId === 'mission_wedding' &&
-              uiState.missionHud?.inConvoyZone ? (
-                <View
+          {/* Sleek Frameless "🎊 ŞƏNLİK" Festivity Meter (0% -> 100%) beneath GPS strip */}
+          {uiState.activeMissionId === 'mission_wedding' && !uiState.isGameOver ? (
+            <View
+              pointerEvents="none"
+              style={{
+                width: 220,
+                paddingHorizontal: 8,
+                gap: 3,
+                marginTop: 2,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Text
                   style={{
-                    backgroundColor: 'rgba(15, 23, 42, 0.88)',
-                    borderColor: '#4ADE80',
-                    borderWidth: 1.2,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 4,
-                    minWidth: 175,
-                    gap: 3,
+                    color: uiState.missionHud?.inConvoyZone
+                      ? '#FEF08A'
+                      : '#FDE68A',
+                    fontSize: 10.5,
+                    fontWeight: '900',
+                    letterSpacing: 0.6,
+                    textShadowColor: 'rgba(0,0,0,0.95)',
+                    textShadowOffset: { width: 0, height: 1 },
+                    textShadowRadius: 4,
                   }}
                 >
-                  <Text
-                    style={{
-                      color: '#86EFAC',
-                      fontSize: 10,
-                      fontWeight: '900',
-                      textAlign: 'center',
-                    }}
-                  >
-                    KARVANA QOŞULDUN!{' '}
-                    {Math.max(
+                  🎊 ŞƏNLİK
+                </Text>
+                <Text
+                  style={{
+                    color: '#FFFFFF',
+                    fontSize: 10.5,
+                    fontWeight: '900',
+                    fontVariant: ['tabular-nums'],
+                    textShadowColor: 'rgba(0,0,0,0.95)',
+                    textShadowOffset: { width: 0, height: 1 },
+                    textShadowRadius: 4,
+                  }}
+                >
+                  {Math.max(0, Math.min(100, Math.round(uiState.missionHud?.festivity ?? 0)))}%
+                </Text>
+              </View>
+              <View
+                style={{
+                  height: 6,
+                  borderRadius: 99,
+                  backgroundColor: 'rgba(10, 15, 28, 0.5)',
+                  overflow: 'hidden',
+                }}
+              >
+                <View
+                  style={{
+                    height: '100%',
+                    width: `${Math.max(
                       0,
-                      3 - (uiState.missionHud?.holdProgress ?? 0)
-                    ).toFixed(1)}
-                    s
-                  </Text>
-                  <View
-                    style={{
-                      height: 5,
-                      borderRadius: 3,
-                      backgroundColor: 'rgba(255,255,255,0.16)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <View
-                      style={{
-                        height: '100%',
-                        width: `${Math.min(
-                          100,
-                          ((uiState.missionHud?.holdProgress ?? 0) / 3) * 100
-                        )}%`,
-                        backgroundColor: '#4ADE80',
-                      }}
-                    />
-                  </View>
-                </View>
-              ) : null}
+                      Math.min(100, Math.round(uiState.missionHud?.festivity ?? 0))
+                    )}%`,
+                    borderRadius: 99,
+                    backgroundColor:
+                      (uiState.missionHud?.festivity ?? 0) >= 75
+                        ? '#4ADE80'
+                        : uiState.missionHud?.inConvoyZone
+                          ? '#F59E0B'
+                          : '#FB7185',
+                  }}
+                />
+              </View>
+            </View>
+          ) : null}
 
+          {(uiState.isTestDrive || uiState.turboRemaining > 0) &&
+          !uiState.isGameOver ? (
+            <View style={styles.statusBadgesRow}>
               {uiState.isTestDrive ? (
                 <View
                   style={{

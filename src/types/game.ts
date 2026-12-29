@@ -222,6 +222,7 @@ export interface MissionHudTelemetry {
   targetDistance?: number;
   bazaarMultiplier?: number;
   convoyDistance?: number;
+  festivity?: number;
   timeRemaining?: number;
   holdProgress?: number;
   inConvoyZone?: boolean;
@@ -386,6 +387,7 @@ export interface SavedProfile {
   dailyMissionCompletions: number;
   watermelonTotalDelivered: number;
   watermelonBestDelivered: number;
+  weddingVictories: number;
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;

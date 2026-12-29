@@ -495,7 +495,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               </Pressable>
             </View>
 
-            {/* MODE 3: 🎊 TOY KARVANI */}
+            {/* MODE 3: 🎊 TOY KARVANI (3-VEHICLE CONVOY & ŞƏNLİK METER) */}
             <View
               style={[
                 styles.modeCard,
@@ -518,11 +518,13 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                   <View style={{ flexShrink: 1 }}>
                     <View style={styles.tagRow}>
                       <Text style={[styles.modeTag, { color: '#F59E0B' }]}>
-                        ZAMANA QARŞI
+                        3 MAŞINLI KARVAN
                       </Text>
-                      {weddingDone ? (
+                      {weddingDone || profile.weddingVictories > 0 ? (
                         <View style={styles.doneBadge}>
-                          <Text style={styles.doneBadgeText}>✓ TAMAMLANDI</Text>
+                          <Text style={styles.doneBadgeText}>
+                            🏆 QƏLƏBƏ: {Math.max(profile.weddingVictories, weddingDone ? 1 : 0)}
+                          </Text>
                         </View>
                       ) : null}
                     </View>
@@ -540,14 +542,14 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 />
                 <View style={styles.modeBannerOverlay}>
                   <Text style={styles.modeBannerBadge}>
-                    ⏱️ 45 saniyə · 3s yan-yana sür!
+                    Gəlin Maşını · Güllü 07 · Zurna-Nağara
                   </Text>
                 </View>
               </View>
 
               <Text style={styles.cardDesc} numberOfLines={2}>
-                Bəzəkli toy karvanını yaxala və 3 saniyə yanında sürərək toy
-                mükafatını qazan!
+                3 maşınlı toy karvanına qoşul! Yaxınlıqda sür, fənd və Çay Nitro
+                ilə ŞƏNLİK barını 100% doldur!
               </Text>
 
               <View style={styles.infoBox}>
@@ -566,8 +568,8 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                     />
                     <Text style={styles.coinRewardText}>
                       {dailyMissionStatus.hasFullReward
-                        ? '+800 Qəpik'
-                        : '+280 Qəpik'}
+                        ? '+850 Qəpik'
+                        : '+300 Qəpik'}
                     </Text>
                   </View>
                   {dailyMissionStatus.hasFullReward ? (
@@ -589,7 +591,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.startBtnText}>🎊 Başla ▶</Text>
+                <Text style={styles.startBtnText}>🎊 Karvana Qoşul ▶</Text>
               </Pressable>
             </View>
           </ScrollView>

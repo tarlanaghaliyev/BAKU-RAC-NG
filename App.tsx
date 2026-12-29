@@ -448,6 +448,10 @@ export default function App() {
         cur.watermelonBestDelivered,
         cleanMelons
       );
+      const nextWeddingVictories =
+        completedMissionId === 'mission_wedding'
+          ? cur.weddingVictories + 1
+          : cur.weddingVictories;
 
       const nextProfile: SavedProfile = {
         ...cur,
@@ -458,6 +462,7 @@ export default function App() {
         dailyMissionCompletions: nextDailyMissionCount,
         watermelonTotalDelivered: nextWatermelonTotal,
         watermelonBestDelivered: nextWatermelonBest,
+        weddingVictories: nextWeddingVictories,
         dailyTasks: {
           ...cur.dailyTasks,
           tasks: updatedTasks,

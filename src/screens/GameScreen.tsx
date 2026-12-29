@@ -118,10 +118,9 @@ function createInitialUiState(
         : activeMissionId === 'mission_wedding'
           ? {
               missionId: 'mission_wedding',
-              convoyDistance: 120,
-              timeRemaining: 45,
-              holdProgress: 0,
-              inConvoyZone: false,
+              convoyDistance: 95,
+              festivity: 0,
+              inConvoyZone: true,
             }
           : undefined,
     isGameOver: false,
@@ -472,10 +471,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           : activeMis === 'mission_wedding'
             ? {
                 missionId: 'mission_wedding',
-                convoyDistance: 120,
-                timeRemaining: 45,
-                holdProgress: 0,
-                inConvoyZone: false,
+                convoyDistance: 95,
+                festivity: 0,
+                inConvoyZone: true,
               }
             : undefined,
       isNewRecord: false,
