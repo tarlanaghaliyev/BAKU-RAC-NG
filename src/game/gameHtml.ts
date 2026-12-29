@@ -3,6 +3,7 @@ import type { RunSimulationConfig } from '../types/game';
 import { AUDIO_DATA, VEHICLE_ENGINE_SOUND_MAP } from './audioData';
 import { DRIVER_MOTO_URI } from './driverMotoData';
 import { EXTRA_VEHICLES_DATA } from './extraVehiclesData';
+import { INTERIOR_ART_DATA } from './interiorArtData';
 import { MAPS_ART_DATA } from './mapsArtData';
 import { SPRITES_DATA } from './spritesData';
 import { WORLD_ART_DATA } from './worldArtData';
@@ -27,7 +28,7 @@ function lookupVehicleSpriteUri(key: string): string {
 
 /**
  * Surgically builds a lightweight 100% offline WebView HTML payload containing ONLY:
- * - Active vehicle chassis + wheel sprites (+ active rider + 3 pickups)
+ * - Active vehicle chassis + wheel sprites (+ active rider + interior sprites + 3 pickups)
  * - Active map painted background
  * - Active map's landmarks + props (+ radar camera if map has radars, record flag, nitro flame)
  * - Active vehicle's CC0 WAV engine loop + shared SFX clips
@@ -38,10 +39,16 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     VEHICLE_ENGINE_SOUND_MAP[config.vehicleId] ??
     VEHICLE_ENGINE_SOUND_MAP.car_07;
 
+  const isBus = config.vehicleId === 'car_bakubus';
   const activeSprites: Record<string, string> = {
     chassis: lookupVehicleSpriteUri(vehSprite.chassisDataKey),
     wheel: lookupVehicleSpriteUri(vehSprite.wheelDataKey),
-    driver: config.riderType === 'moto' ? DRIVER_MOTO_URI : (SPRITES_DATA.driver ?? ''),
+    driver:
+      config.riderType === 'moto'
+        ? DRIVER_MOTO_URI
+        : isBus
+          ? (INTERIOR_ART_DATA.driver_bus ?? SPRITES_DATA.driver ?? '')
+          : (SPRITES_DATA.driver ?? ''),
     pickup_coin: SPRITES_DATA.pickup_coin ?? '',
     pickup_fuel: SPRITES_DATA.pickup_fuel ?? '',
     pickup_armudu: SPRITES_DATA.pickup_armudu ?? '',
@@ -49,6 +56,21 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     prop_record_flag: WORLD_ART_DATA.prop_record_flag ?? '',
     fx_nitro_flame: WORLD_ART_DATA.fx_nitro_flame ?? '',
   };
+
+  if (config.riderType !== 'moto' && INTERIOR_ART_DATA.steering_wheel) {
+    activeSprites.steering_wheel = INTERIOR_ART_DATA.steering_wheel;
+  }
+  if (isBus) {
+    if (INTERIOR_ART_DATA.passenger_dayi) {
+      activeSprites.passenger_dayi = INTERIOR_ART_DATA.passenger_dayi;
+    }
+    if (INTERIOR_ART_DATA.passenger_xanim) {
+      activeSprites.passenger_xanim = INTERIOR_ART_DATA.passenger_xanim;
+    }
+    if (INTERIOR_ART_DATA.passenger_genc) {
+      activeSprites.passenger_genc = INTERIOR_ART_DATA.passenger_genc;
+    }
+  }
 
   if (config.hasRadarCameras && WORLD_ART_DATA.prop_radar_camera) {
     activeSprites.prop_radar_camera = WORLD_ART_DATA.prop_radar_camera;
@@ -2970,79 +2992,66 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
       var isMotoRider = activeConfig.riderType === 'moto';
 
-      // 4. Car Driver seated INSIDE cabin (behind chassis sprite, visible through open side window) + Interior Steering Wheel (Rul)
+      // 4. Car Driver seated INSIDE cabin (behind chassis sprite, visible through open side window) + Illustrated Steering Wheel PNG
       if (spriteLayout.showDriver && !isMotoRider) {
         var drvImg = getImg('driver');
+        var swImg = getImg('steering_wheel');
         if (drvImg) {
           var isOpenBuggy = activeConfig.vehicleId === 'car_buggy';
           var isBakuBus = activeConfig.vehicleId === 'car_bakubus';
-          var isLowCoupe =
+          var isTruck = activeConfig.vehicleId === 'car_truck_village';
+          var isSportCompact =
             activeConfig.vehicleId === 'car_supra' ||
             activeConfig.vehicleId === 'car_m4' ||
-            activeConfig.vehicleId === 'car_e220';
-          var cabinDropPx = isLowCoupe ? spriteH * 0.022 : 0;
+            activeConfig.vehicleId === 'car_e220' ||
+            activeConfig.vehicleId === 'car_astra' ||
+            activeConfig.vehicleId === 'car_elantra' ||
+            activeConfig.vehicleId === 'car_cruze';
+          var cabinDropPx =
+            activeConfig.vehicleId === 'car_supra' ||
+            activeConfig.vehicleId === 'car_m4' ||
+            activeConfig.vehicleId === 'car_e220'
+              ? spriteH * 0.022
+              : 0;
           var rawBobPx = driverBob.y * ppm;
           var clampedBobPx = isOpenBuggy
             ? Math.max(-2.6, Math.min(2.6, rawBobPx))
             : Math.max(-0.5, Math.min(2.5, rawBobPx));
           var drvSz = spriteW * spriteLayout.drvSizeFrac;
+          var drvAspect = drvImg.naturalWidth / Math.max(1, drvImg.naturalHeight);
+          var drvDrawW = drvSz;
+          var drvDrawH = drvSz / drvAspect;
           var drvCx = spriteLeft + spriteLayout.drvU * spriteW;
           var drvCy = spriteTop + spriteLayout.drvV * spriteH + cabinDropPx + clampedBobPx;
 
-          // Draw driver
+          // Draw driver (driver_bus for BakuBus, driver for all other cars)
           ctx.save();
           ctx.translate(drvCx, drvCy);
           ctx.rotate(isOpenBuggy ? driverBob.lean : driverBob.lean * 0.55);
-          ctx.drawImage(drvImg, -drvSz * 0.5, -drvSz * 0.5, drvSz, drvSz);
+          ctx.drawImage(drvImg, -drvDrawW * 0.5, -drvDrawH * 0.5, drvDrawW, drvDrawH);
           ctx.restore();
 
-          // Crisp dark-metallic interior steering wheel (Rul) + angled steering column passing right through driver's hands
-          ctx.save();
-          var wheelOffX = isBakuBus ? drvSz * 0.25 : drvSz * 0.28;
-          var wheelOffY = isBakuBus ? drvSz * 0.19 : drvSz * 0.165;
-          var swX = drvCx + wheelOffX;
-          var swY = drvCy + wheelOffY - clampedBobPx * 0.55;
-          var swR = Math.max(4.8, drvSz * (isBakuBus ? 0.24 : 0.21));
-          var colAngle = isBakuBus ? 0.42 : 0.58;
+          // Draw illustrated steering_wheel.png sprite angled naturally where driver's hands meet the wheel
+          if (swImg) {
+            var swScale = isBakuBus
+              ? 0.52
+              : isTruck
+                ? 0.5
+                : isSportCompact
+                  ? 0.36
+                  : 0.42;
+            var swW = drvSz * swScale;
+            var swH = swW * (swImg.naturalHeight / Math.max(1, swImg.naturalWidth));
+            var swX = drvCx + drvDrawW * (isBakuBus ? 0.32 : 0.3);
+            var swY = drvCy + drvDrawH * (isBakuBus ? 0.14 : 0.16) - clampedBobPx * 0.55;
+            var swAngle = isBakuBus || isTruck ? -0.18 : 0.06;
 
-          ctx.translate(swX, swY);
-          // Steering column angled forward into dashboard
-          ctx.strokeStyle = '#1E293B';
-          ctx.lineWidth = Math.max(2.2, swR * 0.34);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(colAngle) * swR * 1.45, Math.sin(colAngle) * swR * 1.45);
-          ctx.stroke();
-
-          // Side-view foreshortened dark-metallic steering wheel rim + spoke + hub
-          ctx.rotate(colAngle - Math.PI * 0.5);
-          ctx.strokeStyle = '#0F172A';
-          ctx.lineWidth = Math.max(2.2, swR * 0.32);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, swR, swR * 0.38, 0, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Metallic rim sheen
-          ctx.strokeStyle = '#94A3B8';
-          ctx.lineWidth = Math.max(1.0, swR * 0.13);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, swR * 0.92, swR * 0.32, 0, -Math.PI * 0.85, -Math.PI * 0.15);
-          ctx.stroke();
-
-          // Center spoke & hub
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = Math.max(1.2, swR * 0.18);
-          ctx.beginPath();
-          ctx.moveTo(-swR * 0.75, 0);
-          ctx.lineTo(swR * 0.75, 0);
-          ctx.stroke();
-
-          ctx.fillStyle = '#64748B';
-          ctx.beginPath();
-          ctx.arc(0, 0, swR * 0.24, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+            ctx.save();
+            ctx.translate(swX, swY);
+            ctx.rotate(swAngle);
+            ctx.drawImage(swImg, -swW * 0.5, -swH * 0.5, swW, swH);
+            ctx.restore();
+          }
         }
       }
 
@@ -3050,52 +3059,77 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       var chImg = getImg('chassis');
       if (chImg) ctx.drawImage(chImg, spriteLeft, spriteTop, spriteW, spriteH);
 
-      // 5b. Cheerful stylized passengers peeking through BakuBus tinted side windows (bobbing with suspension!)
+      // 5b. Illustrated BakuBus Passengers (dayi, xanim, genc) clipped to the 3 side windows + subtle glass sheen
       if (activeConfig.vehicleId === 'car_bakubus') {
-        var paxSpecs = [
-          { u: 0.165, v: 0.43, skin: '#F5C6A5', hair: '#1E293B', shirt: '#38BDF8', phase: 0.0, hat: false },
-          { u: 0.285, v: 0.43, skin: '#F1BA96', hair: '#3B2314', shirt: '#F472B6', phase: 1.4, hat: false },
-          { u: 0.595, v: 0.43, skin: '#F5C6A5', hair: '#111827', shirt: '#FBBF24', phase: 2.7, hat: true },
-          { u: 0.74,  v: 0.43, skin: '#EAB694', hair: '#451A03', shirt: '#4ADE80', phase: 4.1, hat: false },
+        var suspBounce = Math.max(-2.2, Math.min(2.2, -(rStrutLen - P.strutRest) * ppm * 0.28 + driverBob.y * ppm * 0.45));
+        var busPassengers = [
+          {
+            key: 'passenger_dayi',
+            winU0: 0.123, winU1: 0.352, winV0: 0.268, winV1: 0.528,
+            u: 0.24, v: 0.435, scaleH: 0.295, phase: 0.0,
+          },
+          {
+            key: 'passenger_xanim',
+            winU0: 0.523, winU1: 0.660, winV0: 0.295, winV1: 0.578,
+            u: 0.592, v: 0.468, scaleH: 0.29, phase: 1.7,
+          },
+          {
+            key: 'passenger_genc',
+            winU0: 0.675, winU1: 0.810, winV0: 0.29, winV1: 0.568,
+            u: 0.742, v: 0.458, scaleH: 0.29, phase: 3.1,
+          },
         ];
-        var paxR = Math.max(4.5, spriteH * 0.095);
-        ctx.save();
-        ctx.globalAlpha = 0.76;
-        for (var pxI = 0; pxI < paxSpecs.length; pxI++) {
-          var pax = paxSpecs[pxI];
-          var pBob = Math.max(-2.2, Math.min(2.2, driverBob.y * ppm * 0.75 + Math.sin(simTime * 5.2 + pax.phase) * 0.9));
-          var pxX = spriteLeft + pax.u * spriteW;
-          var pxY = spriteTop + pax.v * spriteH + pBob;
-          // Shoulders inside window frame
-          ctx.fillStyle = pax.shirt;
-          ctx.beginPath();
-          ctx.ellipse(pxX, pxY + paxR * 1.15, paxR * 1.15, paxR * 0.7, 0, Math.PI, Math.PI * 2);
-          ctx.fill();
-          // Head
-          ctx.fillStyle = pax.skin;
-          ctx.beginPath();
-          ctx.arc(pxX, pxY, paxR, 0, Math.PI * 2);
-          ctx.fill();
-          // Hair / cap
-          ctx.fillStyle = pax.hair;
-          ctx.beginPath();
-          ctx.arc(pxX, pxY - paxR * 0.18, paxR * 0.98, Math.PI, Math.PI * 2);
-          ctx.fill();
-          if (pax.hat) {
-            ctx.fillStyle = '#0F172A';
-            ctx.fillRect(pxX - paxR * 0.9, pxY - paxR * 0.85, paxR * 2.1, paxR * 0.38);
+
+        for (var bpI = 0; bpI < busPassengers.length; bpI++) {
+          var bp = busPassengers[bpI];
+          var pImg = getImg(bp.key);
+          var rx0 = spriteLeft + bp.winU0 * spriteW;
+          var ry0 = spriteTop + bp.winV0 * spriteH;
+          var rw = (bp.winU1 - bp.winU0) * spriteW;
+          var rh = (bp.winV1 - bp.winV0) * spriteH;
+
+          if (pImg) {
+            var pBob = Math.max(-2.4, Math.min(2.4, suspBounce + Math.sin(simTime * 5.0 + bp.phase) * 0.8));
+            var pH = spriteH * bp.scaleH;
+            var pW = pH * (pImg.naturalWidth / Math.max(1, pImg.naturalHeight));
+            var pCx = spriteLeft + bp.u * spriteW;
+            var pCy = spriteTop + bp.v * spriteH + pBob;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(rx0, ry0, rw, rh);
+            ctx.clip();
+            ctx.globalAlpha = 0.92;
+            ctx.drawImage(pImg, pCx - pW * 0.5, pCy - pH * 0.5, pW, pH);
+            ctx.restore();
           }
-          // Cheerful eyes + smile
-          ctx.fillStyle = '#0F172A';
+
+          // Subtle semi-transparent glass tint & diagonal reflection highlight over each passenger window
+          ctx.save();
           ctx.beginPath();
-          ctx.arc(pxX + paxR * 0.32, pxY - paxR * 0.08, Math.max(1, paxR * 0.14), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#7C2D12';
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.arc(pxX + paxR * 0.25, pxY + paxR * 0.18, paxR * 0.34, 0.15, Math.PI * 0.75);
-          ctx.stroke();
+          ctx.rect(rx0, ry0, rw, rh);
+          ctx.clip();
+          var gTint = ctx.createLinearGradient(rx0, ry0, rx0 + rw, ry0 + rh);
+          gTint.addColorStop(0, 'rgba(186, 230, 253, 0.16)');
+          gTint.addColorStop(0.45, 'rgba(255, 255, 255, 0.08)');
+          gTint.addColorStop(1, 'rgba(15, 23, 42, 0.14)');
+          ctx.fillStyle = gTint;
+          ctx.fillRect(rx0, ry0, rw, rh);
+          ctx.restore();
         }
+
+        // Subtle glass highlight over front driver cockpit window too
+        var fx0 = spriteLeft + 0.842 * spriteW;
+        var fy0 = spriteTop + 0.305 * spriteH;
+        var fw = 0.08 * spriteW;
+        var fh = 0.355 * spriteH;
+        ctx.save();
+        var fTint = ctx.createLinearGradient(fx0, fy0, fx0 + fw, fy0 + fh);
+        fTint.addColorStop(0, 'rgba(186, 230, 253, 0.16)');
+        fTint.addColorStop(0.5, 'rgba(255, 255, 255, 0.06)');
+        fTint.addColorStop(1, 'rgba(15, 23, 42, 0.12)');
+        ctx.fillStyle = fTint;
+        ctx.fillRect(fx0, fy0, fw, fh);
         ctx.restore();
       }
 
