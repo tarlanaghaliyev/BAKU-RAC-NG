@@ -324,6 +324,7 @@ export interface AppSettings {
   musicWindEnabled: boolean;
   hapticsEnabled: boolean;
   manualNitro: boolean;
+  showPhotoButton?: boolean;
 }
 
 export type DailyTaskKind = 'distance' | 'flips' | 'radars';

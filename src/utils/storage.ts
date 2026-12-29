@@ -138,6 +138,7 @@ export function createDefaultSettings(): AppSettings {
     musicWindEnabled: true,
     hapticsEnabled: true,
     manualNitro: true,
+    showPhotoButton: false,
   };
 }
 
@@ -280,6 +281,10 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
       typeof rawSettings?.manualNitro === 'boolean'
         ? rawSettings.manualNitro
         : true,
+    showPhotoButton:
+      typeof rawSettings?.showPhotoButton === 'boolean'
+        ? rawSettings.showPhotoButton
+        : false,
   };
 
   const bestDistanceByMap = { ...def.bestDistanceByMap };

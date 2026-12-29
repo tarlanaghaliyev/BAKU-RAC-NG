@@ -17,6 +17,7 @@ interface GameHudProps {
   uiState: GameUiState;
   isPaused: boolean;
   isFullscreen?: boolean;
+  showPhotoButton?: boolean;
   coinCombo: number;
   topInset: number;
   horizontalInset: number;
@@ -33,15 +34,16 @@ interface GameHudProps {
 }
 
 /**
- * Clean Premium Azerbaijani HUD overlay, Pause modal & Game Over modal.
- * - Top-left: Fuel gauge + Coin counter + Qara Qızıl counter + rolling Coin Combo badge, with weather pills below
- * - Top-center: Distance (m), Record, TEST SÜRÜŞÜ pill (when test driving), + active ÇAY TURBO pill
- * - Top-right: Minimalist Fullscreen (⛶ on Web), Camera (📷), and Pause (⏸) buttons
+ * Frameless Premium Azerbaijani HUD overlay, Pause modal & Game Over modal.
+ * - Top-left: Frameless vertically stacked Fuel bar, Coins (+combo), Qara Qızıl
+ * - Top-center: Semi-transparent Live GPS Route Progress Bar (milestones, Personal Record, or active Mission)
+ * - Top-right: Minimal frameless Pause icon (plus Web Fullscreen on Web, optional Photo if enabled in Settings)
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
   isPaused,
   isFullscreen = false,
+  showPhotoButton = false,
   coinCombo,
   topInset,
   horizontalInset,
@@ -54,13 +56,13 @@ export const GameHud: React.FC<GameHudProps> = ({
   onOpenSettings,
   onReturnHome,
   onToggleSound,
-  onToggleDebugFps,
 }) => {
-  const padTop = Math.max(topInset, 12);
+  const padTop = Math.max(topInset, 10);
   const padSide = Math.max(horizontalInset, 16);
 
   const isLowFuel = uiState.fuel < 25 && !uiState.isGameOver;
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const gpsPulseAnim = useRef(new Animated.Value(1)).current;
   const comboScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -101,7 +103,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const clampedFuel = Math.max(0, Math.min(100, uiState.fuel));
   const fuelFillColor =
-    clampedFuel < 25 ? '#FF4D4D' : clampedFuel < 55 ? '#F5A623' : '#46D160';
+    clampedFuel < 25 ? '#FF4D4D' : clampedFuel < 55 ? '#F5A623' : '#4ADE80';
 
   const liveBestDistance = Math.max(uiState.bestDistance, uiState.distance);
   const isCrash = uiState.gameOverReason === 'CRASH';
@@ -109,9 +111,105 @@ export const GameHud: React.FC<GameHudProps> = ({
     !uiState.isGameOver &&
     (uiState.windPhase === 'WARNING' || uiState.windPhase === 'GUST');
 
+  // Compute Live GPS Route Progress Bar state
+  let gpsProgress = 0;
+  let gpsTargetLabel = '🏁 200m';
+  let gpsAccent = '#38BDF8';
+  let gpsSubLabel =
+    !uiState.isTestDrive && !uiState.activeMissionId
+      ? `Rekord: ${liveBestDistance} m`
+      : '';
+
+  if (uiState.activeMissionId === 'mission_watermelon') {
+    const targetDist = uiState.missionHud?.targetDistance ?? 500;
+    const melonsLeft = uiState.missionHud?.melonsLeft ?? 3;
+    gpsProgress = Math.max(0, Math.min(1, uiState.distance / Math.max(1, targetDist)));
+    gpsTargetLabel = `🍉 ${melonsLeft}/3 · Bazar ${targetDist}m`;
+    gpsAccent = '#4ADE80';
+  } else if (uiState.activeMissionId === 'mission_wedding') {
+    const delta = uiState.missionHud?.convoyDistance ?? 120;
+    const timeLeft = Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45));
+    if (delta < -35) {
+      gpsProgress = 1;
+      gpsTargetLabel = `⬅️ Geridə: ${Math.abs(Math.round(delta))}m (Yavaşla!) · ⏱️ ${timeLeft}s`;
+      gpsAccent = '#F87171';
+    } else {
+      gpsProgress = Math.max(0, Math.min(1, 1 - Math.max(0, delta) / 130));
+      gpsTargetLabel = `🎊 Karvan: ${Math.max(0, Math.round(delta))}m · ⏱️ ${timeLeft}s`;
+      gpsAccent = uiState.missionHud?.inConvoyZone ? '#4ADE80' : '#F59E0B';
+    }
+  } else {
+    const d = uiState.distance;
+    let prevM = 0;
+    let nextM = 200;
+    if (d < 200) {
+      prevM = 0; nextM = 200;
+    } else if (d < 400) {
+      prevM = 200; nextM = 400;
+    } else if (d < 600) {
+      prevM = 400; nextM = 600;
+    } else if (d < 800) {
+      prevM = 600; nextM = 800;
+    } else {
+      const step = Math.floor((d - 800) / 400);
+      prevM = 800 + step * 400;
+      nextM = prevM + 400;
+    }
+
+    if (
+      !uiState.isTestDrive &&
+      uiState.bestDistance > 30 &&
+      uiState.bestDistance > d &&
+      uiState.bestDistance <= nextM
+    ) {
+      gpsProgress = Math.max(
+        0,
+        Math.min(1, (d - prevM) / Math.max(1, uiState.bestDistance - prevM))
+      );
+      gpsTargetLabel = `★ REKORDUN ${uiState.bestDistance}m`;
+      gpsAccent = '#FDE047';
+      gpsSubLabel = '';
+    } else {
+      gpsProgress = Math.max(
+        0,
+        Math.min(1, (d - prevM) / Math.max(1, nextM - prevM))
+      );
+      gpsTargetLabel = `🏁 ${nextM}m`;
+      gpsAccent = d > 0 && d >= uiState.bestDistance && !uiState.isTestDrive ? '#FDE047' : '#38BDF8';
+    }
+  }
+
+  const isApproachingTarget = gpsProgress >= 0.8 && !uiState.isGameOver;
+
+  useEffect(() => {
+    if (!isApproachingTarget) {
+      gpsPulseAnim.stopAnimation();
+      gpsPulseAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(gpsPulseAnim, {
+          toValue: 0.55,
+          duration: 460,
+          useNativeDriver: true,
+        }),
+        Animated.timing(gpsPulseAnim, {
+          toValue: 1,
+          duration: 460,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isApproachingTarget, gpsPulseAnim]);
+
+  const gpsPercent = Math.round(gpsProgress * 100);
+
   return (
     <View pointerEvents="box-none" style={styles.overlayRoot}>
-      {/* Top 3-Zone HUD Bar */}
+      {/* Top 3-Zone Frameless HUD Bar */}
       <View
         pointerEvents="box-none"
         style={[
@@ -122,61 +220,94 @@ export const GameHud: React.FC<GameHudProps> = ({
           },
         ]}
       >
-        {/* TOP-LEFT: Fuel Gauge + Coin Counter + Qara Qızıl + Rolling Coin Combo */}
+        {/* TOP-LEFT: Frameless Vertically Stacked Fuel, Coins (+Combo), Qara Qızıl */}
         <View pointerEvents="box-none" style={styles.leftZoneCol}>
-          <View pointerEvents="box-none" style={styles.leftZone}>
-            <Animated.View
-              style={[
-                styles.fuelCard,
-                isLowFuel && styles.fuelCardLow,
-                isLowFuel && { opacity: pulseAnim },
-              ]}
-            >
-              <View style={styles.fuelHeaderRow}>
-                <Text style={[styles.fuelLabel, isLowFuel && styles.fuelLabelLow]}>
-                  {isLowFuel ? 'AZ BENZİN!' : 'BENZİN'}
-                </Text>
-                <Text style={styles.fuelPercentText}>{clampedFuel}%</Text>
-              </View>
-              <View style={styles.fuelTrack}>
-                <View
-                  style={[
-                    styles.fuelFill,
-                    {
-                      width: `${clampedFuel}%`,
-                      backgroundColor: fuelFillColor,
-                    },
-                  ]}
-                />
-              </View>
-            </Animated.View>
-
-            <View style={styles.coinBadge}>
-              <Image
-                source={UI_ASSETS.pickupCoin}
-                fadeDuration={0}
-                resizeMode="contain"
-                style={styles.coinIconImage}
-              />
-              <Text style={styles.coinValueText}>{uiState.runCoins}</Text>
-            </View>
-
+          {/* Row 1: Sleek Frameless Glowing Fuel Bar */}
+          <Animated.View
+            style={[
+              {
+                width: 126,
+                gap: 3,
+              },
+              isLowFuel && { opacity: pulseAnim },
+            ]}
+          >
             <View
-              accessibilityLabel="Qara Qızıl"
-              style={[
-                styles.coinBadge,
-                {
-                  backgroundColor: 'rgba(14, 17, 23, 0.88)',
-                  borderColor: 'rgba(245, 158, 11, 0.65)',
-                },
-              ]}
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
             >
-              <BlackGoldIcon size={15} />
-              <Text style={[styles.coinValueText, { color: '#FEF08A' }]}>
-                {uiState.totalBlackGold + uiState.runBlackGold}
+              <Text
+                style={{
+                  color: isLowFuel ? '#FCA5A5' : '#F8FAFC',
+                  fontSize: 11,
+                  fontWeight: '900',
+                  letterSpacing: 0.4,
+                  textShadowColor: 'rgba(0,0,0,0.9)',
+                  textShadowOffset: { width: 0, height: 1 },
+                  textShadowRadius: 4,
+                }}
+              >
+                {isLowFuel ? '⛽ AZ BENZİN!' : '⛽ BENZİN'}
+              </Text>
+              <Text
+                style={{
+                  color: isLowFuel ? '#FCA5A5' : '#FFFFFF',
+                  fontSize: 11,
+                  fontWeight: '900',
+                  textShadowColor: 'rgba(0,0,0,0.9)',
+                  textShadowOffset: { width: 0, height: 1 },
+                  textShadowRadius: 4,
+                }}
+              >
+                {clampedFuel}%
               </Text>
             </View>
+            <View
+              style={{
+                height: 6,
+                borderRadius: 99,
+                backgroundColor: 'rgba(10, 15, 28, 0.52)',
+                overflow: 'hidden',
+              }}
+            >
+              <View
+                style={{
+                  height: '100%',
+                  width: `${clampedFuel}%`,
+                  borderRadius: 99,
+                  backgroundColor: fuelFillColor,
+                }}
+              />
+            </View>
+          </Animated.View>
 
+          {/* Row 2: Frameless Coin Counter + Rolling Combo */}
+          <View
+            pointerEvents="none"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <Image
+              source={UI_ASSETS.pickupCoin}
+              fadeDuration={0}
+              resizeMode="contain"
+              style={{ width: 17, height: 17 }}
+            />
+            <Text
+              style={{
+                color: '#FDE047',
+                fontSize: 15,
+                fontWeight: '900',
+                fontVariant: ['tabular-nums'],
+                textShadowColor: 'rgba(0,0,0,0.92)',
+                textShadowOffset: { width: 0, height: 1.5 },
+                textShadowRadius: 4,
+              }}
+            >
+              {uiState.runCoins}
+            </Text>
             {coinCombo > 0 && !uiState.isGameOver ? (
               <Animated.View
                 style={[
@@ -187,6 +318,28 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <Text style={styles.coinComboText}>+{coinCombo}</Text>
               </Animated.View>
             ) : null}
+          </View>
+
+          {/* Row 3: Frameless Qara Qızıl Counter */}
+          <View
+            pointerEvents="none"
+            accessibilityLabel="Qara Qızıl"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <BlackGoldIcon size={16} />
+            <Text
+              style={{
+                color: '#FEF08A',
+                fontSize: 14,
+                fontWeight: '900',
+                fontVariant: ['tabular-nums'],
+                textShadowColor: 'rgba(0,0,0,0.92)',
+                textShadowOffset: { width: 0, height: 1.5 },
+                textShadowRadius: 4,
+              }}
+            >
+              {uiState.totalBlackGold + uiState.runBlackGold}
+            </Text>
           </View>
 
           {showWindBadge || (uiState.inMud && !uiState.isGameOver) || (uiState.inSnow && !uiState.isGameOver) ? (
@@ -221,139 +374,166 @@ export const GameHud: React.FC<GameHudProps> = ({
           ) : null}
         </View>
 
-        {/* TOP-CENTER: Distance (m), Record + TEST SÜRÜŞÜ / Active ÇAY TURBO Pill */}
+        {/* TOP-CENTER: Sleek Semi-Transparent Frameless Live GPS Progress Strip */}
         <View pointerEvents="none" style={styles.centerZone}>
-          <View style={styles.distanceCard}>
-            <Text style={styles.distanceValueText}>{uiState.distance} m</Text>
-            <Text
-              style={[
-                styles.recordSubText,
-                uiState.distance > 0 &&
-                  uiState.distance >= uiState.bestDistance &&
-                  styles.recordSubTextHighlight,
-              ]}
+          <View
+            style={{
+              minWidth: 218,
+              maxWidth: 290,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 12,
+              backgroundColor: 'rgba(9, 15, 28, 0.38)',
+              gap: 4,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
             >
-              Rekord: {liveBestDistance} m
-            </Text>
+              <Text
+                style={{
+                  color: '#FFFFFF',
+                  fontSize: 17,
+                  fontWeight: '900',
+                  fontVariant: ['tabular-nums'],
+                  textShadowColor: 'rgba(0,0,0,0.92)',
+                  textShadowOffset: { width: 0, height: 1.5 },
+                  textShadowRadius: 4,
+                }}
+              >
+                {uiState.distance} m
+              </Text>
+              <Animated.Text
+                style={{
+                  color: gpsAccent,
+                  fontSize: 10.5,
+                  fontWeight: '900',
+                  letterSpacing: 0.3,
+                  opacity: isApproachingTarget ? gpsPulseAnim : 1,
+                  textShadowColor: 'rgba(0,0,0,0.92)',
+                  textShadowOffset: { width: 0, height: 1 },
+                  textShadowRadius: 3,
+                }}
+              >
+                {gpsTargetLabel}
+              </Animated.Text>
+            </View>
+
+            {/* Glowing GPS Route Track + Moving Vehicle Marker */}
+            <View
+              style={{
+                height: 6,
+                borderRadius: 99,
+                backgroundColor: 'rgba(255, 255, 255, 0.2)',
+                justifyContent: 'center',
+              }}
+            >
+              <View
+                style={{
+                  height: '100%',
+                  width: `${gpsPercent}%`,
+                  borderRadius: 99,
+                  backgroundColor: gpsAccent,
+                }}
+              />
+              {/* Tiny glowing moving vehicle marker */}
+              <View
+                style={{
+                  position: 'absolute',
+                  left: `${gpsPercent}%`,
+                  marginLeft: -5,
+                  width: 10,
+                  height: 10,
+                  borderRadius: 5,
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 2,
+                  borderColor: gpsAccent,
+                }}
+              />
+            </View>
+
+            {gpsSubLabel ? (
+              <Text
+                style={{
+                  color: 'rgba(226, 232, 240, 0.86)',
+                  fontSize: 9.5,
+                  fontWeight: '800',
+                  textAlign: 'center',
+                  textShadowColor: 'rgba(0,0,0,0.85)',
+                  textShadowOffset: { width: 0, height: 1 },
+                  textShadowRadius: 3,
+                }}
+              >
+                {gpsSubLabel}
+              </Text>
+            ) : null}
           </View>
 
-          {(uiState.activeMissionId || uiState.isTestDrive || uiState.turboRemaining > 0) && !uiState.isGameOver ? (
+          {((uiState.activeMissionId === 'mission_wedding' && uiState.missionHud?.inConvoyZone) ||
+            uiState.isTestDrive ||
+            uiState.turboRemaining > 0) &&
+          !uiState.isGameOver ? (
             <View style={styles.statusBadgesRow}>
-              {uiState.activeMissionId === 'mission_watermelon' ? (
+              {uiState.activeMissionId === 'mission_wedding' &&
+              uiState.missionHud?.inConvoyZone ? (
                 <View
                   style={{
-                    backgroundColor: 'rgba(13, 38, 28, 0.92)',
+                    backgroundColor: 'rgba(15, 23, 42, 0.88)',
                     borderColor: '#4ADE80',
                     borderWidth: 1.2,
                     borderRadius: 8,
                     paddingHorizontal: 10,
-                    paddingVertical: 3.5,
+                    paddingVertical: 4,
+                    minWidth: 175,
+                    gap: 3,
                   }}
                 >
                   <Text
                     style={{
-                      color: '#DCFCE7',
-                      fontSize: 11,
+                      color: '#86EFAC',
+                      fontSize: 10,
                       fontWeight: '900',
-                      letterSpacing: 0.4,
+                      textAlign: 'center',
                     }}
                   >
-                    🍉 Qarpız: {uiState.missionHud?.melonsLeft ?? 3}/3 · Bazar:{' '}
-                    {uiState.missionHud?.targetDistance ?? 500}m
+                    KARVANA QOŞULDUN!{' '}
+                    {Math.max(
+                      0,
+                      3 - (uiState.missionHud?.holdProgress ?? 0)
+                    ).toFixed(1)}
+                    s
                   </Text>
-                </View>
-              ) : null}
-
-              {uiState.activeMissionId === 'mission_wedding' ? (
-                <View style={{ alignItems: 'center', gap: 4 }}>
                   <View
                     style={{
-                      backgroundColor:
-                        (uiState.missionHud?.convoyDistance ?? 120) < -35
-                          ? 'rgba(127, 29, 29, 0.92)'
-                          : 'rgba(42, 24, 12, 0.92)',
-                      borderColor:
-                        (uiState.missionHud?.convoyDistance ?? 120) < -35
-                          ? '#F87171'
-                          : '#F59E0B',
-                      borderWidth: 1.2,
-                      borderRadius: 8,
-                      paddingHorizontal: 10,
-                      paddingVertical: 3.5,
+                      height: 5,
+                      borderRadius: 3,
+                      backgroundColor: 'rgba(255,255,255,0.16)',
+                      overflow: 'hidden',
                     }}
                   >
-                    <Text
-                      style={{
-                        color:
-                          (uiState.missionHud?.convoyDistance ?? 120) < -35
-                            ? '#FEE2E2'
-                            : '#FEF3C7',
-                        fontSize: 11,
-                        fontWeight: '900',
-                        letterSpacing: 0.4,
-                      }}
-                    >
-                      {(uiState.missionHud?.convoyDistance ?? 120) < -35
-                        ? `⬅️ KARVAN GERİDƏ: ${Math.abs(Math.round(uiState.missionHud?.convoyDistance ?? 0))}m (Yavaşla!) · ⏱️ ${Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45))}s`
-                        : `🎊 Karvana məsafə: ${Math.max(0, Math.round(uiState.missionHud?.convoyDistance ?? 120))}m · ⏱️ ${Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45))}s`}
-                    </Text>
-                  </View>
-                  {uiState.missionHud?.inConvoyZone ? (
                     <View
                       style={{
-                        backgroundColor: 'rgba(15, 23, 42, 0.92)',
-                        borderColor: '#4ADE80',
-                        borderWidth: 1.2,
-                        borderRadius: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
-                        minWidth: 175,
-                        gap: 3,
+                        height: '100%',
+                        width: `${Math.min(
+                          100,
+                          ((uiState.missionHud?.holdProgress ?? 0) / 3) * 100
+                        )}%`,
+                        backgroundColor: '#4ADE80',
                       }}
-                    >
-                      <Text
-                        style={{
-                          color: '#86EFAC',
-                          fontSize: 10,
-                          fontWeight: '900',
-                          textAlign: 'center',
-                        }}
-                      >
-                        KARVANA QOŞULDUN!{' '}
-                        {Math.max(
-                          0,
-                          3 - (uiState.missionHud?.holdProgress ?? 0)
-                        ).toFixed(1)}
-                        s
-                      </Text>
-                      <View
-                        style={{
-                          height: 5,
-                          borderRadius: 3,
-                          backgroundColor: 'rgba(255,255,255,0.16)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <View
-                          style={{
-                            height: '100%',
-                            width: `${Math.min(
-                              100,
-                              ((uiState.missionHud?.holdProgress ?? 0) / 3) * 100
-                            )}%`,
-                            backgroundColor: '#4ADE80',
-                          }}
-                        />
-                      </View>
-                    </View>
-                  ) : null}
+                    />
+                  </View>
                 </View>
               ) : null}
 
               {uiState.isTestDrive ? (
                 <View
                   style={{
-                    backgroundColor: 'rgba(14, 116, 144, 0.9)',
+                    backgroundColor: 'rgba(14, 116, 144, 0.86)',
                     borderColor: '#67E8F9',
                     borderWidth: 1,
                     borderRadius: 7,
@@ -385,7 +565,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           ) : null}
         </View>
 
-        {/* TOP-RIGHT: Minimalist Fullscreen (Web), Camera (📷) & Pause (⏸) — keeps the sky clean! */}
+        {/* TOP-RIGHT: Minimal & Frameless Pause (plus Web Fullscreen on Web, optional Photo if enabled in Settings) */}
         <View pointerEvents="box-none" style={styles.rightZone}>
           {Platform.OS === 'web' && onToggleFullscreen ? (
             <Pressable
@@ -393,42 +573,90 @@ export const GameHud: React.FC<GameHudProps> = ({
               accessibilityLabel={isFullscreen ? 'Tam ekrandan çıx' : 'Tam ekran'}
               onPress={onToggleFullscreen}
               style={({ pressed }) => [
-                styles.hudRoundBtn,
+                {
+                  paddingHorizontal: 6,
+                  paddingVertical: 4,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                },
                 pressed && styles.buttonPressed,
               ]}
             >
-              <Text style={styles.pauseBtnText}>{isFullscreen ? '⤢' : '⛶'}</Text>
+              <Text
+                style={{
+                  color: '#FFFFFF',
+                  fontSize: 20,
+                  fontWeight: '900',
+                  textShadowColor: 'rgba(0,0,0,0.9)',
+                  textShadowOffset: { width: 0, height: 1.5 },
+                  textShadowRadius: 5,
+                }}
+              >
+                {isFullscreen ? '⤢' : '⛶'}
+              </Text>
             </Pressable>
           ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Foto çək"
-            onPress={onCameraShutter}
-            style={({ pressed }) => [
-              styles.hudRoundBtn,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            <Text style={styles.hudRoundBtnText}>📷</Text>
-          </Pressable>
+          {showPhotoButton ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Foto çək"
+              onPress={onCameraShutter}
+              style={({ pressed }) => [
+                {
+                  paddingHorizontal: 6,
+                  paddingVertical: 4,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                },
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <Text
+                style={{
+                  color: '#FFFFFF',
+                  fontSize: 19,
+                  textShadowColor: 'rgba(0,0,0,0.9)',
+                  textShadowOffset: { width: 0, height: 1.5 },
+                  textShadowRadius: 5,
+                }}
+              >
+                📷
+              </Text>
+            </Pressable>
+          ) : null}
 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Fasilə"
             onPress={() => onSetPaused(true)}
             style={({ pressed }) => [
-              styles.hudRoundBtn,
-              styles.pauseBtn,
+              {
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
               pressed && styles.buttonPressed,
             ]}
           >
-            <Text style={styles.pauseBtnText}>⏸</Text>
+            <Text
+              style={{
+                color: '#FFFFFF',
+                fontSize: 22,
+                fontWeight: '900',
+                textShadowColor: 'rgba(0,0,0,0.92)',
+                textShadowOffset: { width: 0, height: 1.5 },
+                textShadowRadius: 5,
+              }}
+            >
+              ⏸
+            </Text>
           </Pressable>
         </View>
       </View>
 
-      {/* Pause Modal (FASILƏ) holding Qaraj, Ayarlar, Səs, Yenidən, Ana Menyu */}
+      {/* Pause Modal (FASILƏ) holding Səs, Foto çək, Ayarlar, Davam et, Yenidən, Qaraj, Ana Menyu */}
       {isPaused && !uiState.isGameOver ? (
         <View style={styles.modalBackdrop}>
           <View style={styles.pauseCard}>
@@ -451,6 +679,21 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <Text style={styles.pauseToggleText}>
                   {uiState.soundEnabled ? '🔊 Səs: Açıq' : '🔇 Səs: Bağlı'}
                 </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Foto çək"
+                onPress={() => {
+                  onSetPaused(false);
+                  onCameraShutter();
+                }}
+                style={({ pressed }) => [
+                  styles.pauseToggleBtn,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.pauseToggleText}>📷 Foto çək</Text>
               </Pressable>
 
               <Pressable

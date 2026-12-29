@@ -1195,6 +1195,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         uiState={{ ...uiState, selectedPlate: profile.selectedPlate }}
         isPaused={isPaused}
         isFullscreen={isFullscreen}
+        showPhotoButton={Boolean(profile.settings.showPhotoButton)}
         coinCombo={coinCombo}
         topInset={insets.top}
         horizontalInset={horizontalInset}

@@ -116,6 +116,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </View>
 
+              <View style={styles.row}>
+                <View style={styles.rowText}>
+                  <Text style={styles.rowLabel}>Ekran foto düyməsi (📷)</Text>
+                  <Text style={styles.rowSub}>
+                    Sürüş zamanı yuxarı sağda foto düyməsini göstər
+                  </Text>
+                </View>
+                <Switch
+                  value={Boolean(settings.showPhotoButton)}
+                  onValueChange={(v) =>
+                    onUpdateSettings({ showPhotoButton: v })
+                  }
+                  trackColor={{ false: '#334155', true: '#38BDF8' }}
+                  thumbColor="#F8FAFC"
+                />
+              </View>
+
               <View style={styles.divider} />
 
               <Pressable

@@ -2124,7 +2124,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     var FEATHER_PX = 240;
 
     function getFeatheredBg(bg) {
-      var minW = Math.ceil(width * 1.85);
+      var minW = Math.ceil(width * 1.48);
       var scale = Math.max(height / bg.naturalHeight, minW / bg.naturalWidth);
       var drawW = Math.ceil(bg.naturalWidth * scale);
       var drawH = Math.ceil(bg.naturalHeight * scale);
@@ -2167,8 +2167,8 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         topCol = 'rgba(130, 166, 198, 0.24)'; botCol = 'rgba(195, 222, 244, 0.03)';
         amp1 = 28; amp2 = 12;
       } else if (mapId === 'map_night_f1') {
-        topCol = 'rgba(16, 26, 54, 0.28)'; botCol = 'rgba(16, 26, 54, 0.04)';
-        amp1 = 16; amp2 = 8;
+        topCol = 'rgba(14, 22, 48, 0.16)'; botCol = 'rgba(14, 22, 48, 0.02)';
+        amp1 = 12; amp2 = 6;
       } else if (mapId === 'map_lenkeran') {
         topCol = 'rgba(38, 76, 48, 0.26)'; botCol = 'rgba(38, 76, 48, 0.03)';
         amp1 = 26; amp2 = 12;
@@ -2219,20 +2219,21 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Layer 1: Distant Panorama at slow 0.028x parallax, >= 1.85x viewport width, 240px crossfade
+      // Layer 1: Distant Panorama at slow 0.028x parallax, vertically centered on skyline so Flame Towers & Baku Eye always shine!
       var bg = getImg('mapBg');
       if (bg) {
         var tileImg = getFeatheredBg(bg);
         var drawW = featheredBgW;
         var drawH = featheredBgH;
+        var drawY = drawH > height ? Math.round(-(drawH - height) * 0.46) : 0;
         var stride = Math.max(240, drawW - FEATHER_PX);
         var scrollX = ((camX * BASE_PPM * 0.028) % stride + stride) % stride;
 
-        ctx.drawImage(bg, -scrollX, 0, drawW, drawH);
+        ctx.drawImage(bg, -scrollX, drawY, drawW, drawH);
         for (var tile = 0; tile <= 2; tile++) {
           var tileX = tile * stride - scrollX;
           if (tileX > width || tileX + drawW < 0) continue;
-          ctx.drawImage(tileImg, tileX, 0, drawW, drawH);
+          ctx.drawImage(tileImg, tileX, drawY, drawW, drawH);
         }
       }
 
@@ -2967,11 +2968,12 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
       var isMotoRider = activeConfig.riderType === 'moto';
 
-      // 4. Car Driver seated INSIDE cabin (behind chassis sprite, visible through open side window)
+      // 4. Car Driver seated INSIDE cabin (behind chassis sprite, visible through open side window) + Interior Steering Wheel (Rul)
       if (spriteLayout.showDriver && !isMotoRider) {
         var drvImg = getImg('driver');
         if (drvImg) {
           var isOpenBuggy = activeConfig.vehicleId === 'car_buggy';
+          var isBakuBus = activeConfig.vehicleId === 'car_bakubus';
           var isLowCoupe =
             activeConfig.vehicleId === 'car_supra' ||
             activeConfig.vehicleId === 'car_m4' ||
@@ -2979,15 +2981,57 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           var cabinDropPx = isLowCoupe ? spriteH * 0.022 : 0;
           var rawBobPx = driverBob.y * ppm;
           var clampedBobPx = isOpenBuggy
-            ? Math.max(-3.5, Math.min(3.5, rawBobPx))
+            ? Math.max(-2.6, Math.min(2.6, rawBobPx))
             : Math.max(-0.5, Math.min(2.5, rawBobPx));
           var drvSz = spriteW * spriteLayout.drvSizeFrac;
           var drvCx = spriteLeft + spriteLayout.drvU * spriteW;
           var drvCy = spriteTop + spriteLayout.drvV * spriteH + cabinDropPx + clampedBobPx;
+
+          // Draw driver
           ctx.save();
           ctx.translate(drvCx, drvCy);
           ctx.rotate(isOpenBuggy ? driverBob.lean : driverBob.lean * 0.55);
           ctx.drawImage(drvImg, -drvSz * 0.5, -drvSz * 0.5, drvSz, drvSz);
+          ctx.restore();
+
+          // Crisp dark-metallic interior steering wheel (Rul) + short angled steering column right in front of driver
+          ctx.save();
+          var wheelOffX = isBakuBus ? drvSz * 0.34 : drvSz * 0.44;
+          var wheelOffY = isBakuBus ? drvSz * 0.22 : drvSz * 0.16;
+          var swX = drvCx + wheelOffX;
+          var swY = drvCy + wheelOffY - clampedBobPx * 0.7;
+          var swR = Math.max(4.5, drvSz * (isBakuBus ? 0.26 : 0.22));
+          var colAngle = isBakuBus ? 0.38 : 0.62;
+
+          ctx.translate(swX, swY);
+          // Steering column angled forward into dash
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = Math.max(2.2, swR * 0.36);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(colAngle) * swR * 1.45, Math.sin(colAngle) * swR * 1.45);
+          ctx.stroke();
+
+          // Side-view foreshortened dark-metallic steering wheel rim + silver hub
+          ctx.rotate(colAngle - Math.PI * 0.5);
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = Math.max(2.0, swR * 0.32);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, swR, swR * 0.36, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#64748B';
+          ctx.lineWidth = Math.max(1.0, swR * 0.14);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, swR * 0.92, swR * 0.3, 0, -Math.PI * 0.85, -Math.PI * 0.15);
+          ctx.stroke();
+
+          // Center hub
+          ctx.fillStyle = '#475569';
+          ctx.beginPath();
+          ctx.arc(0, 0, swR * 0.26, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         }
       }
@@ -2995,6 +3039,55 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       // 5. Vehicle Chassis Sprite
       var chImg = getImg('chassis');
       if (chImg) ctx.drawImage(chImg, spriteLeft, spriteTop, spriteW, spriteH);
+
+      // 5b. Cheerful stylized passengers peeking through BakuBus tinted side windows (bobbing with suspension!)
+      if (activeConfig.vehicleId === 'car_bakubus') {
+        var paxSpecs = [
+          { u: 0.165, v: 0.43, skin: '#F5C6A5', hair: '#1E293B', shirt: '#38BDF8', phase: 0.0, hat: false },
+          { u: 0.285, v: 0.43, skin: '#F1BA96', hair: '#3B2314', shirt: '#F472B6', phase: 1.4, hat: false },
+          { u: 0.595, v: 0.43, skin: '#F5C6A5', hair: '#111827', shirt: '#FBBF24', phase: 2.7, hat: true },
+          { u: 0.74,  v: 0.43, skin: '#EAB694', hair: '#451A03', shirt: '#4ADE80', phase: 4.1, hat: false },
+        ];
+        var paxR = Math.max(4.5, spriteH * 0.095);
+        ctx.save();
+        ctx.globalAlpha = 0.76;
+        for (var pxI = 0; pxI < paxSpecs.length; pxI++) {
+          var pax = paxSpecs[pxI];
+          var pBob = Math.max(-2.2, Math.min(2.2, driverBob.y * ppm * 0.75 + Math.sin(simTime * 5.2 + pax.phase) * 0.9));
+          var pxX = spriteLeft + pax.u * spriteW;
+          var pxY = spriteTop + pax.v * spriteH + pBob;
+          // Shoulders inside window frame
+          ctx.fillStyle = pax.shirt;
+          ctx.beginPath();
+          ctx.ellipse(pxX, pxY + paxR * 1.15, paxR * 1.15, paxR * 0.7, 0, Math.PI, Math.PI * 2);
+          ctx.fill();
+          // Head
+          ctx.fillStyle = pax.skin;
+          ctx.beginPath();
+          ctx.arc(pxX, pxY, paxR, 0, Math.PI * 2);
+          ctx.fill();
+          // Hair / cap
+          ctx.fillStyle = pax.hair;
+          ctx.beginPath();
+          ctx.arc(pxX, pxY - paxR * 0.18, paxR * 0.98, Math.PI, Math.PI * 2);
+          ctx.fill();
+          if (pax.hat) {
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(pxX - paxR * 0.9, pxY - paxR * 0.85, paxR * 2.1, paxR * 0.38);
+          }
+          // Cheerful eyes + smile
+          ctx.fillStyle = '#0F172A';
+          ctx.beginPath();
+          ctx.arc(pxX + paxR * 0.32, pxY - paxR * 0.08, Math.max(1, paxR * 0.14), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#7C2D12';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(pxX + paxR * 0.25, pxY + paxR * 0.18, paxR * 0.34, 0.15, Math.PI * 0.75);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // Red brake-light glow when braking
       if (controls.brake === 1 && !isGameOver) {
@@ -3378,7 +3471,8 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
         if (pop.isBanner) {
           drawX = width * 0.5;
-          drawY = 112 + pop.slot * 28;
+          var bannerBaseY = activeConfig.missionId === 'mission_wedding' ? 156 : 114;
+          drawY = bannerBaseY + pop.slot * 28;
         } else {
           var pt = worldToScreen(pop.x, pop.y, camX, camY, ppm);
           drawX = Math.max(112, Math.min(width - 112, pt.sx));
