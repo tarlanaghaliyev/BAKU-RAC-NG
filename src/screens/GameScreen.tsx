@@ -721,6 +721,57 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setNitroPedal,
   ]);
 
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+        if (doc.exitFullscreen) {
+          void doc.exitFullscreen().catch(() => {});
+        } else if (doc.webkitExitFullscreen) {
+          doc.webkitExitFullscreen();
+        }
+      } else if (rootEl.requestFullscreen) {
+        void rootEl.requestFullscreen().catch(() => {});
+      } else if (rootEl.webkitRequestFullscreen) {
+        rootEl.webkitRequestFullscreen();
+      }
+    } catch {
+      // Graceful fallback on browsers that disallow Fullscreen API
+    }
+  }, []);
+
+  const webContextMenuGuard =
+    Platform.OS === 'web'
+      ? ({
+          onContextMenu: (e: { preventDefault?: () => void }) => {
+            e?.preventDefault?.();
+          },
+        } as Record<string, unknown>)
+      : {};
+
   const horizontalInset = Math.max(insets.left, insets.right, 12);
   const bottomInset = Math.max(insets.bottom, 8);
   const nitroPercent = Math.max(0, Math.min(100, Math.round(uiState.nitroCharge)));
@@ -769,6 +820,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       {!uiState.isGameOver && !isPaused ? (
         <View
           pointerEvents="box-none"
+          {...webContextMenuGuard}
           style={[
             styles.pedalsContainer,
             {
@@ -783,6 +835,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             accessible
             accessibilityRole="button"
             accessibilityLabel="ƏYLƏC"
+            {...webContextMenuGuard}
             onStartShouldSetResponder={() => true}
             onMoveShouldSetResponder={() => true}
             onResponderTerminationRequest={() => false}
@@ -797,6 +850,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           >
             <Image
               source={UI_ASSETS.pedalBrake}
+              pointerEvents="none"
               fadeDuration={0}
               resizeMode="contain"
               style={styles.brakePedalImage}
@@ -810,6 +864,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel="Çay Nitro"
+                {...webContextMenuGuard}
                 onStartShouldSetResponder={() => true}
                 onMoveShouldSetResponder={() => true}
                 onResponderTerminationRequest={() => false}
@@ -824,7 +879,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   WEB_NO_SELECT_STYLE as object,
                 ]}
               >
-                <View style={styles.nitroFillClip}>
+                <View pointerEvents="none" style={styles.nitroFillClip}>
                   <View
                     style={[
                       styles.nitroLiquidFill,
@@ -839,11 +894,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </View>
                 <Image
                   source={UI_ASSETS.pickupArmudu}
+                  pointerEvents="none"
                   fadeDuration={0}
                   resizeMode="contain"
                   style={styles.nitroIcon}
                 />
-                <View style={styles.nitroBadge}>
+                <View pointerEvents="none" style={styles.nitroBadge}>
                   <Text style={styles.nitroBadgeText}>
                     {nitroHasCharge ? `${nitroPercent}%` : 'ÇAY'}
                   </Text>
@@ -856,6 +912,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               accessible
               accessibilityRole="button"
               accessibilityLabel="QAZ"
+              {...webContextMenuGuard}
               onStartShouldSetResponder={() => true}
               onMoveShouldSetResponder={() => true}
               onResponderTerminationRequest={() => false}
@@ -870,6 +927,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             >
               <Image
                 source={UI_ASSETS.pedalGas}
+                pointerEvents="none"
                 fadeDuration={0}
                 resizeMode="contain"
                 style={styles.gasPedalImage}
@@ -882,11 +940,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       <GameHud
         uiState={{ ...uiState, selectedPlate: profile.selectedPlate }}
         isPaused={isPaused}
+        isFullscreen={isFullscreen}
         coinCombo={coinCombo}
         topInset={insets.top}
         horizontalInset={horizontalInset}
         onSetPaused={handleSetPaused}
         onCameraShutter={handleCameraShutter}
+        onToggleFullscreen={handleToggleFullscreen}
         onRestart={handleRestart}
         onOpenGarage={handleOpenGaragePress}
         onOpenSettings={onOpenSettings}

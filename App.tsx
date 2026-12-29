@@ -74,17 +74,46 @@ export default function App() {
           window.innerHeight > window.innerWidth && window.innerWidth < 700
         );
       };
+      const preventContextMenu = (e: Event) => {
+        e.preventDefault();
+      };
       checkPortrait();
       window.addEventListener('resize', checkPortrait);
       window.addEventListener('orientationchange', checkPortrait);
-      if (typeof document !== 'undefined' && document.body) {
-        const s = document.body.style as unknown as Record<string, string>;
-        s.userSelect = 'none';
-        s.webkitUserSelect = 'none';
-        s.webkitTouchCallout = 'none';
-        s.touchAction = 'none';
-        s.overflow = 'hidden';
+      window.addEventListener('contextmenu', preventContextMenu);
+
+      if (typeof document !== 'undefined') {
+        // Lock mobile viewport zoom cleanly
+        let vp = document.querySelector('meta[name="viewport"]');
+        if (!vp) {
+          vp = document.createElement('meta');
+          vp.setAttribute('name', 'viewport');
+          document.head?.appendChild(vp);
+        }
+        vp.setAttribute(
+          'content',
+          'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'
+        );
+
+        // Inject global touch/selection/image-drag guard once
+        if (!document.getElementById('yoxus-web-touch-guard')) {
+          const styleEl = document.createElement('style');
+          styleEl.id = 'yoxus-web-touch-guard';
+          styleEl.textContent =
+            'html, body, #root, img, canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; } img { pointer-events: none; -webkit-user-drag: none; }';
+          document.head?.appendChild(styleEl);
+        }
+
+        if (document.body) {
+          const s = document.body.style as unknown as Record<string, string>;
+          s.userSelect = 'none';
+          s.webkitUserSelect = 'none';
+          s.webkitTouchCallout = 'none';
+          s.touchAction = 'none';
+          s.overflow = 'hidden';
+        }
       }
+
       Promise.all([
         Asset.loadAsync(PRELOAD_BOOT_ASSETS).catch(() => {}),
         loadSavedProfile(),
@@ -98,6 +127,7 @@ export default function App() {
         mounted = false;
         window.removeEventListener('resize', checkPortrait);
         window.removeEventListener('orientationchange', checkPortrait);
+        window.removeEventListener('contextmenu', preventContextMenu);
       };
     }
 

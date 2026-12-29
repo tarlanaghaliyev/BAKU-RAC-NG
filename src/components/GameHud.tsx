@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -14,11 +15,13 @@ import { AzLicensePlateBadge } from './AzLicensePlateBadge';
 interface GameHudProps {
   uiState: GameUiState;
   isPaused: boolean;
+  isFullscreen?: boolean;
   coinCombo: number;
   topInset: number;
   horizontalInset: number;
   onSetPaused: (paused: boolean) => void;
   onCameraShutter: () => void;
+  onToggleFullscreen?: () => void;
   onRestart: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
@@ -31,16 +34,18 @@ interface GameHudProps {
  * Clean Premium Azerbaijani HUD overlay, Pause modal & Game Over modal.
  * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter + rolling Coin Combo badge (+25/+50/+100), with weather pills below
  * - Top-center: Distance (m), Record, + active ÇAY TURBO pill
- * - Top-right: Minimalist Camera (📷) + Pause (⏸) buttons (Qaraj, FPS, Ayarlar, Səs live inside Pause modal)
+ * - Top-right: Minimalist Fullscreen (⛶ on Web), Camera (📷), and Pause (⏸) buttons (Qaraj, FPS, Ayarlar, Səs live inside Pause modal)
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
   isPaused,
+  isFullscreen = false,
   coinCombo,
   topInset,
   horizontalInset,
   onSetPaused,
   onCameraShutter,
+  onToggleFullscreen,
   onRestart,
   onOpenGarage,
   onOpenSettings,
@@ -224,12 +229,26 @@ export const GameHud: React.FC<GameHudProps> = ({
           ) : null}
         </View>
 
-        {/* TOP-RIGHT: Minimalist Camera (📷) + Pause (⏸) only — keeps the sky clean! */}
+        {/* TOP-RIGHT: Minimalist Fullscreen (Web), Camera (📷) & Pause (⏸) — keeps the sky clean! */}
         <View pointerEvents="box-none" style={styles.rightZone}>
           {uiState.showDebugFps ? (
             <View style={styles.fpsLiveBadge}>
               <Text style={styles.fpsLiveText}>{uiState.fps} FPS</Text>
             </View>
+          ) : null}
+
+          {Platform.OS === 'web' && onToggleFullscreen ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isFullscreen ? 'Tam ekrandan çıx' : 'Tam ekran'}
+              onPress={onToggleFullscreen}
+              style={({ pressed }) => [
+                styles.hudRoundBtn,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <Text style={styles.pauseBtnText}>{isFullscreen ? '⤢' : '⛶'}</Text>
+            </Pressable>
           ) : null}
 
           <Pressable
