@@ -6,6 +6,7 @@ import { CONVOY_ART_DATA } from './convoyArtData';
 import { DRIVER_MOTO_URI } from './driverMotoData';
 import { EXTRA_VEHICLES_DATA } from './extraVehiclesData';
 import { INTERIOR_ART_DATA } from './interiorArtData';
+import { LIVING_WORLD_ART_DATA } from './livingWorldArtData';
 import { MAPS_ART_DATA } from './mapsArtData';
 import { SPRITES_DATA } from './spritesData';
 import { WORLD_ART_DATA } from './worldArtData';
@@ -113,6 +114,37 @@ export function buildGameHtml(config: RunSimulationConfig): string {
   }
   for (const key of config.propKeys) {
     if (WORLD_ART_DATA[key]) activeSprites[key] = WORLD_ART_DATA[key];
+  }
+  // Living World PNG sprites scoped strictly to relevant maps
+  if (
+    config.mapId === 'map_bulvar' ||
+    config.mapId === 'map_dagustu' ||
+    config.mapId === 'map_night_f1'
+  ) {
+    if (LIVING_WORLD_ART_DATA.seagull_up) {
+      activeSprites.seagull_up = LIVING_WORLD_ART_DATA.seagull_up;
+    }
+    if (LIVING_WORLD_ART_DATA.seagull_down) {
+      activeSprites.seagull_down = LIVING_WORLD_ART_DATA.seagull_down;
+    }
+    if (LIVING_WORLD_ART_DATA.caspian_ship) {
+      activeSprites.caspian_ship = LIVING_WORLD_ART_DATA.caspian_ship;
+    }
+    if (
+      (config.mapId === 'map_bulvar' || config.mapId === 'map_dagustu') &&
+      LIVING_WORLD_ART_DATA.baku_ferris_wheel
+    ) {
+      activeSprites.baku_ferris_wheel = LIVING_WORLD_ART_DATA.baku_ferris_wheel;
+    }
+  }
+  if (
+    config.mapId === 'map_lenkeran' ||
+    config.mapId === 'map_sheki' ||
+    config.mapId === 'map_xinaliq'
+  ) {
+    if (LIVING_WORLD_ART_DATA.sheep_grazing) {
+      activeSprites.sheep_grazing = LIVING_WORLD_ART_DATA.sheep_grazing;
+    }
   }
 
   const activeAudio: Record<string, string> = {};
@@ -856,13 +888,20 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     var particles = [];
     var popups = [];
 
-    // Ambient life (weather flakes/drops, seagulls, airplane contrail)
+    // Ambient life (weather flakes/drops, flapping seagulls, Caspian ships, Baku Eye, airplane contrail)
     var weatherDrops = [];
     var seagulls = [
-      { x: 0.25, y: 0.18, speed: 0.028, phase: 0.2 },
-      { x: 0.58, y: 0.14, speed: 0.034, phase: 1.8 },
-      { x: 0.82, y: 0.22, speed: 0.025, phase: 3.4 },
+      { x: 0.16, y: 0.16, speed: 0.026, phase: 0.0, scale: 0.92 },
+      { x: 0.38, y: 0.12, speed: 0.033, phase: 0.14, scale: 0.78 },
+      { x: 0.62, y: 0.21, speed: 0.023, phase: 0.22, scale: 1.04 },
+      { x: 0.84, y: 0.15, speed: 0.031, phase: 0.08, scale: 0.84 },
+      { x: 1.04, y: 0.24, speed: 0.028, phase: 0.19, scale: 0.96 },
     ];
+    var caspianShips = [
+      { offset: 0.24, speed: 0.0042, scale: 0.92, phase: 0.4, dir: 1 },
+      { offset: 0.78, speed: 0.0031, scale: 0.74, phase: 2.3, dir: -1 },
+    ];
+    var ferrisAngle = 0;
     var plane = { x: -0.2, y: 0.11, active: true };
 
     // Adaptive FPS tracker
@@ -1707,8 +1746,14 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       totalFx -= car.vx * Math.abs(car.vx) * 2.2;
       totalFy -= car.vy * Math.abs(car.vy) * 1.4;
 
-      if (windPhase === 'GUST') {
-        totalFx += (airborne ? -3850 : -1950) * windStrength;
+      if (activeConfig.hasXezriWind && windStrength > 0.05) {
+        // Mass-aware Xəzri headwind: light vehicles (car_moped) & airborne jumps feel wind noticeably yet fairly
+        var windMassScale = Math.max(0.68, Math.min(1.62, 1150 / Math.max(320, P.mass)));
+        var gustForce = (airborne ? -5200 : -2650) * windStrength * windMassScale;
+        totalFx += gustForce;
+        if (airborne) {
+          totalTorque -= 1550 * windStrength * windMassScale;
+        }
       }
 
       // Responsive Air Pitch Control (Hava İdarəsi) scaled realistically by vehicle class
@@ -2157,7 +2202,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         if (melonPopCooldown > 0) melonPopCooldown = Math.max(0, melonPopCooldown - dt);
         if (smoothLandingGraceTimer > 0) smoothLandingGraceTimer = Math.max(0, smoothLandingGraceTimer - dt);
         var intactCount = 0;
-        var windPush = activeConfig.hasXezriWind ? (windStrength * 0.28) : 0;
+        var windPush = activeConfig.hasXezriWind ? (windStrength * 0.44) : 0;
         for (var mi = 0; mi < melons.length; mi++) {
           var mel = melons[mi];
           if (!mel.intact) continue;
@@ -2168,8 +2213,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             mel.popScale = 1;
           }
           // Local inertia/tilt driven by vehicle pitch, angular velocity, suspension bumps, and Xəzri wind
-          var targetTilt = Math.max(-0.5, Math.min(0.5, -car.angle * 0.58 - car.omega * 0.15 - windPush));
-          mel.vel += ((targetTilt - mel.tilt) * 44 - mel.vel * 6.2) * dt;
+          var windRattle = windPush > 0.05 ? Math.sin(simTime * 19 + mi * 1.7) * 0.09 * windStrength : 0;
+          var targetTilt = Math.max(-0.56, Math.min(0.56, -car.angle * 0.58 - car.omega * 0.15 - windPush + windRattle));
+          mel.vel += ((targetTilt - mel.tilt) * 44 - mel.vel * 6.0) * dt;
           mel.tilt += mel.vel * dt;
         }
 
@@ -2498,9 +2544,16 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
         plane.x += 0.0085 * dt;
         if (plane.x > 1.35) { plane.x = -0.35; plane.y = 0.08 + Math.random() * 0.1; }
+        ferrisAngle += dt * 0.22;
+        for (var sh = 0; sh < caspianShips.length; sh++) {
+          var ship = caspianShips[sh];
+          ship.offset += ship.speed * ship.dir * dt;
+          if (ship.offset > 1.25) ship.offset = -0.25;
+          if (ship.offset < -0.25) ship.offset = 1.25;
+        }
         for (var sg = 0; sg < seagulls.length; sg++) {
-          seagulls[sg].x -= seagulls[sg].speed * dt;
-          if (seagulls[sg].x < -0.1) seagulls[sg].x = 1.12;
+          seagulls[sg].x -= (seagulls[sg].speed + (activeConfig.hasXezriWind ? windStrength * 0.032 : 0)) * dt;
+          if (seagulls[sg].x < -0.14) seagulls[sg].x = 1.14;
         }
       }
 
@@ -2655,10 +2708,15 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       return off;
     }
 
-    // Soft, atmospheric horizon-blended terrain silhouette layer (0.22x parallax) — ZERO sharp rectangles or boxy shapes!
+    // Helper for deterministic mid-ground hill Y at parallax X so grazing sheep stand flush on the hills
+    function getMidgroundHillY(wx, baseY, amp1, amp2, freq1, freq2) {
+      return baseY - 10 - (Math.sin(wx * freq1) * amp1 + Math.cos(wx * freq2) * amp2);
+    }
+
+    // Soft, atmospheric horizon-blended terrain silhouette layer (0.30x parallax) + Grazing Sheep Flocks + Near 0.60x foliage depth
     function drawMidgroundSilhouette(camX) {
       var mapId = activeConfig.mapId;
-      var scroll = camX * BASE_PPM * 0.22;
+      var scroll = camX * BASE_PPM * 0.30;
       var baseY = height * 0.74;
       var step = lowFpsMode ? 28 : 16;
 
@@ -2672,17 +2730,17 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       } else if (mapId === 'map_night_f1') {
         return;
       } else if (mapId === 'map_lenkeran') {
-        topCol = 'rgba(38, 76, 48, 0.26)'; botCol = 'rgba(38, 76, 48, 0.03)';
+        topCol = 'rgba(34, 78, 44, 0.30)'; botCol = 'rgba(34, 78, 44, 0.04)';
         amp1 = 26; amp2 = 12;
       } else if (mapId === 'map_xinaliq') {
-        topCol = 'rgba(72, 82, 102, 0.24)'; botCol = 'rgba(180, 198, 224, 0.04)';
+        topCol = 'rgba(72, 82, 102, 0.26)'; botCol = 'rgba(180, 198, 224, 0.04)';
         amp1 = 34; amp2 = 15;
       } else if (mapId === 'map_gobustan') {
         topCol = 'rgba(104, 74, 52, 0.24)'; botCol = 'rgba(104, 74, 52, 0.03)';
         amp1 = 30; amp2 = 13;
       } else if (mapId === 'map_icherisheher' || mapId === 'map_sheki') {
-        topCol = 'rgba(74, 56, 42, 0.13)'; botCol = 'rgba(74, 56, 42, 0.01)';
-        amp1 = 14; amp2 = 6;
+        topCol = 'rgba(64, 74, 48, 0.18)'; botCol = 'rgba(64, 74, 48, 0.02)';
+        amp1 = 18; amp2 = 8;
       } else if (mapId === 'map_dagustu') {
         topCol = 'rgba(54, 42, 66, 0.24)'; botCol = 'rgba(54, 42, 66, 0.03)';
         amp1 = 20; amp2 = 9;
@@ -2697,13 +2755,75 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       ctx.moveTo(0, height);
       for (var sx = 0; sx <= width + step; sx += step) {
         var wx = sx + scroll;
-        var hWave = Math.sin(wx * freq1) * amp1 + Math.cos(wx * freq2) * amp2;
-        ctx.lineTo(sx, baseY - 10 - hWave);
+        ctx.lineTo(sx, getMidgroundHillY(wx, baseY, amp1, amp2, freq1, freq2));
       }
       ctx.lineTo(width, height);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+
+      // Grazing Sheep Flocks (sheep_grazing.png) on Lənkəran, Şəki, and Xınalıq mid-ground hills (0.30x parallax)
+      if (mapId === 'map_lenkeran' || mapId === 'map_sheki' || mapId === 'map_xinaliq') {
+        var sheepImg = getImg('sheep_grazing');
+        if (sheepImg && sheepImg.complete && sheepImg.naturalWidth > 0) {
+          var sAsp = sheepImg.naturalWidth / Math.max(1, sheepImg.naturalHeight);
+          var flockStride = 420;
+          var firstFlock = Math.floor((scroll - 120) / flockStride);
+          var lastFlock = Math.ceil((scroll + width + 120) / flockStride);
+          for (var fi = firstFlock; fi <= lastFlock; fi++) {
+            var flockSeed = Math.abs(fi * 97 + 13);
+            var flockCount = 2 + (flockSeed % 3); // 2 to 4 sheep per picturesque cluster
+            var flockBaseWx = fi * flockStride + ((flockSeed * 53) % 140);
+            for (var si = 0; si < flockCount; si++) {
+              var shWx = flockBaseWx + si * 34 + (((flockSeed + si * 19) % 13) - 6);
+              var shSx = shWx - scroll;
+              if (shSx < -50 || shSx > width + 50) continue;
+              var hillY = getMidgroundHillY(shWx, baseY, amp1, amp2, freq1, freq2);
+              var shScale = 0.82 + (((flockSeed + si * 7) % 10) * 0.032);
+              var shH = 26 * shScale;
+              var shW = shH * sAsp;
+              var flipDir = (flockSeed + si) % 2 === 0 ? 1 : -1;
+              var grazeBob = Math.sin(simTime * 2.1 + flockSeed + si * 1.4) * 1.4;
+              var grazeTilt = Math.sin(simTime * 1.7 + si * 2.1) * 0.045;
+              ctx.save();
+              ctx.globalAlpha = 0.92;
+              ctx.translate(shSx, hillY + 8 + grazeBob);
+              ctx.scale(flipDir, 1);
+              ctx.rotate(grazeTilt);
+              ctx.drawImage(sheepImg, -shW * 0.5, -shH * 0.85, shW, shH);
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      // Layer 3: Near-depth subtle swaying roadside foliage / coastal rail silhouette (0.60x parallax)
+      if (!lowFpsMode && (mapId === 'map_lenkeran' || mapId === 'map_bulvar' || mapId === 'map_dagustu')) {
+        var nearScroll = camX * BASE_PPM * 0.60;
+        var nearY = height * 0.84;
+        var windLean = (activeConfig.hasXezriWind ? windStrength * 9 : 0) + Math.sin(simTime * 2.6) * 2.5;
+        ctx.save();
+        ctx.fillStyle =
+          mapId === 'map_lenkeran'
+            ? 'rgba(22, 68, 36, 0.24)'
+            : mapId === 'map_dagustu'
+              ? 'rgba(42, 34, 58, 0.22)'
+              : 'rgba(28, 62, 74, 0.18)';
+        var bushStride = 96;
+        var b0 = Math.floor((nearScroll - 60) / bushStride);
+        var b1 = Math.ceil((nearScroll + width + 60) / bushStride);
+        for (var bi = b0; bi <= b1; bi++) {
+          var bsx = bi * bushStride - nearScroll + ((Math.abs(bi * 31) % 28) - 14);
+          var bh = 16 + (Math.abs(bi * 17) % 14);
+          var bw = 28 + (Math.abs(bi * 23) % 22);
+          ctx.beginPath();
+          ctx.moveTo(bsx - bw * 0.5, height);
+          ctx.quadraticCurveTo(bsx + windLean, nearY - bh, bsx + bw * 0.5, height);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
 
     function drawPaintedBackgroundAndAmbience(camX) {
@@ -2721,7 +2841,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Layer 1: Distant Panorama at slow 0.032x parallax, scaled cleanly to viewport height so full skyline shows on all devices
+      // Layer 1: Distant Panorama at smooth Far parallax (0.10x on Bulvar/Dagustu/Lenkeran, 0.045x on others)
       var bg = getImg('mapBg');
       if (bg) {
         var tileImg = getFeatheredBg(bg);
@@ -2730,7 +2850,13 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         var drawY = Math.round(-(drawH - height) * 0.42);
         var overlap = Math.min(FEATHER_PX, Math.floor(drawW * 0.22));
         var stride = Math.max(240, drawW - overlap);
-        var scrollX = ((camX * BASE_PPM * 0.032) % stride + stride) % stride;
+        var farParallax =
+          activeConfig.mapId === 'map_bulvar' ||
+          activeConfig.mapId === 'map_dagustu' ||
+          activeConfig.mapId === 'map_lenkeran'
+            ? 0.10
+            : 0.045;
+        var scrollX = ((camX * BASE_PPM * farParallax) % stride + stride) % stride;
         var maxTiles = Math.ceil((width + stride * 2) / stride);
 
         ctx.drawImage(bg, -scrollX, drawY, drawW, drawH);
@@ -2774,32 +2900,120 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         ctx.fill();
       }
 
-      // Flapping seagulls on coastal maps
-      if (activeConfig.isCoastal && !lowFpsMode) {
-        ctx.save();
-        ctx.strokeStyle = activeConfig.mapId === 'map_night_f1' ? 'rgba(190, 215, 255, 0.4)' : 'rgba(255, 255, 255, 0.78)';
-        ctx.lineWidth = 1.6;
-        for (var sg = 0; sg < seagulls.length; sg++) {
-          var g = seagulls[sg];
-          var gx = g.x * width;
-          var gy = g.y * height + Math.sin(simTime * 2.5 + g.phase) * 5;
-          var flap = Math.sin(simTime * 8.5 + g.phase) * 4.5;
-          ctx.beginPath();
-          ctx.moveTo(gx - 7, gy - flap);
-          ctx.quadraticCurveTo(gx - 3, gy - 4, gx, gy);
-          ctx.quadraticCurveTo(gx + 3, gy - 4, gx + 7, gy - flap);
-          ctx.stroke();
+      // Rotating Baku Eye (baku_ferris_wheel.png) on Baku Boulevard & Dağüstü Park (0.28x mid-far parallax)
+      if (activeConfig.mapId === 'map_bulvar' || activeConfig.mapId === 'map_dagustu') {
+        var ferrisImg = getImg('baku_ferris_wheel');
+        if (ferrisImg && ferrisImg.complete && ferrisImg.naturalWidth > 0) {
+          var ferrisStride = Math.max(1500, width * 2.1);
+          var ferrisScroll = ((camX * BASE_PPM * 0.28) % ferrisStride + ferrisStride) % ferrisStride;
+          var fx = ferrisStride * 0.56 - ferrisScroll;
+          if (fx < -160) fx += ferrisStride;
+          if (fx > -160 && fx < width + 160) {
+            var wheelDiam = Math.max(92, Math.min(138, height * 0.34));
+            var fy = height * 0.43;
+            var baseGroundY = height * 0.65;
+            ctx.save();
+            // Subtle A-frame steel support legs underneath the rotating hub
+            ctx.strokeStyle =
+              activeConfig.mapId === 'map_dagustu'
+                ? 'rgba(38, 28, 52, 0.74)'
+                : 'rgba(30, 41, 59, 0.68)';
+            ctx.lineWidth = 3.2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(fx, fy);
+            ctx.lineTo(fx - wheelDiam * 0.26, baseGroundY);
+            ctx.moveTo(fx, fy);
+            ctx.lineTo(fx + wheelDiam * 0.26, baseGroundY);
+            ctx.moveTo(fx - wheelDiam * 0.16, fy + (baseGroundY - fy) * 0.62);
+            ctx.lineTo(fx + wheelDiam * 0.16, fy + (baseGroundY - fy) * 0.62);
+            ctx.stroke();
+
+            // Smoothly rotate baku_ferris_wheel.png around its exact dead-center
+            ctx.translate(fx, fy);
+            ctx.rotate(ferrisAngle);
+            ctx.drawImage(
+              ferrisImg,
+              -wheelDiam * 0.5,
+              -wheelDiam * 0.5,
+              wheelDiam,
+              wheelDiam
+            );
+            ctx.restore();
+          }
         }
-        ctx.restore();
+      }
+
+      // Gliding Caspian Ships (caspian_ship.png) along distant sea horizon with gentle bobbing & faint wake ripples
+      if (activeConfig.isCoastal) {
+        var seaY = height * 0.54;
+        var shipImg = getImg('caspian_ship');
+        if (shipImg && shipImg.complete && shipImg.naturalWidth > 0) {
+          var shAsp = shipImg.naturalWidth / Math.max(1, shipImg.naturalHeight);
+          var shipScroll = (camX * BASE_PPM * 0.22) % Math.max(1000, width * 1.6);
+          for (var shi = 0; shi < caspianShips.length; shi++) {
+            var sp = caspianShips[shi];
+            var spanW = Math.max(1000, width * 1.6);
+            var sx = (((sp.offset * spanW - shipScroll) % spanW) + spanW) % spanW - 140;
+            if (sx < -140 || sx > width + 140) continue;
+            var shipW = 76 * sp.scale;
+            var shipH = shipW / Math.max(0.5, shAsp);
+            var bobY = Math.sin(simTime * 1.65 + sp.phase) * 2.1;
+            var sy = seaY + 4 + (shi * 7) + bobY;
+            ctx.save();
+            ctx.globalAlpha = activeConfig.mapId === 'map_night_f1' ? 0.62 : 0.88;
+            ctx.translate(sx, sy);
+            // Tiny faint white wake ripples trailing behind hull
+            ctx.strokeStyle = 'rgba(241, 245, 249, 0.42)';
+            ctx.lineWidth = 1.4;
+            var wakeDir = -sp.dir;
+            for (var wk = 0; wk < 3; wk++) {
+              var wkOff = (shipW * 0.46 + wk * 12 + ((simTime * 14) % 10)) * wakeDir;
+              ctx.beginPath();
+              ctx.moveTo(wkOff, 2 + wk * 1.2);
+              ctx.lineTo(wkOff + 10 * wakeDir, 2 + wk * 1.2);
+              ctx.stroke();
+            }
+            if (sp.dir < 0) ctx.scale(-1, 1);
+            ctx.drawImage(shipImg, -shipW * 0.5, -shipH * 0.84, shipW, shipH);
+            ctx.restore();
+          }
+        }
+      }
+
+      // Flapping Caspian Seagulls (seagull_up.png / seagull_down.png alternating every ~0.28s)
+      if (activeConfig.isCoastal && !lowFpsMode) {
+        var gullUp = getImg('seagull_up');
+        var gullDown = getImg('seagull_down');
+        if (
+          gullUp && gullUp.complete && gullUp.naturalWidth > 0 &&
+          gullDown && gullDown.complete && gullDown.naturalWidth > 0
+        ) {
+          for (var sg = 0; sg < seagulls.length; sg++) {
+            var g = seagulls[sg];
+            var gx = g.x * width;
+            var gy = g.y * height + Math.sin(simTime * 2.4 + g.phase * 10) * 5.5;
+            var wingUp = Math.floor((simTime + g.phase) / 0.28) % 2 === 0;
+            var gImg = wingUp ? gullUp : gullDown;
+            var gAsp = gImg.naturalWidth / Math.max(1, gImg.naturalHeight);
+            var gW = 30 * (g.scale || 1);
+            var gH = gW / Math.max(0.5, gAsp);
+            ctx.save();
+            ctx.globalAlpha = activeConfig.mapId === 'map_night_f1' ? 0.55 : 0.92;
+            ctx.translate(gx, gy);
+            ctx.drawImage(gImg, -gW * 0.5, -gH * 0.5, gW, gH);
+            ctx.restore();
+          }
+        }
       }
 
       // Shimmering Caspian Sea waves & Night F1 glowing city reflections
       if (activeConfig.isCoastal) {
-        var seaY = height * 0.54;
+        var seaWaveY = height * 0.54;
         ctx.save();
         var waveCount = lowFpsMode ? 5 : 11;
         for (var wv = 0; wv < waveCount; wv++) {
-          var wy = seaY + wv * 7;
+          var wy = seaWaveY + wv * 7;
           var wx = (((wv * 137 - camX * 10) % width) + width) % width;
           var wLen = 28 + (wv % 3) * 18;
           ctx.strokeStyle = activeConfig.mapId === 'map_night_f1'
@@ -2827,7 +3041,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         ctx.restore();
       }
 
-      // Layer 2: Procedural Mid-Ground Silhouette (0.22x parallax)
+      // Layer 2 & 3: Mid-Ground Silhouette (0.30x) + Grazing Sheep + Near Foliage (0.60x)
       drawMidgroundSilhouette(camX);
 
       ctx.fillStyle = activeConfig.horizonFogColor || 'rgba(0,0,0,0)';
