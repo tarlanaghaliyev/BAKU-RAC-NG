@@ -8,6 +8,7 @@ import { EXTRA_VEHICLES_DATA } from './extraVehiclesData';
 import { INTERIOR_ART_DATA } from './interiorArtData';
 import { LIVING_WORLD_ART_DATA } from './livingWorldArtData';
 import { MAPS_ART_DATA } from './mapsArtData';
+import { REGIONAL_CARGO_ART_DATA } from './regionalCargoArtData';
 import { SPRITES_DATA } from './spritesData';
 import { WORLD_ART_DATA } from './worldArtData';
 
@@ -82,11 +83,27 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     if (WORLD_ART_DATA.prop_melon_stand) {
       activeSprites.prop_melon_stand = WORLD_ART_DATA.prop_melon_stand;
     }
-    if (CARGO_ART_DATA.watermelon_whole) {
-      activeSprites.watermelon_whole = CARGO_ART_DATA.watermelon_whole;
-    }
-    if (CARGO_ART_DATA.watermelon_broken) {
-      activeSprites.watermelon_broken = CARGO_ART_DATA.watermelon_broken;
+    const cargoType = config.cargoType ?? 'watermelon';
+    if (cargoType === 'pomegranate') {
+      if (REGIONAL_CARGO_ART_DATA.pomegranate_whole) {
+        activeSprites.pomegranate_whole =
+          REGIONAL_CARGO_ART_DATA.pomegranate_whole;
+      }
+      if (REGIONAL_CARGO_ART_DATA.pomegranate_broken) {
+        activeSprites.pomegranate_broken =
+          REGIONAL_CARGO_ART_DATA.pomegranate_broken;
+      }
+    } else if (cargoType === 'novruz_xonca') {
+      if (REGIONAL_CARGO_ART_DATA.novruz_xonca) {
+        activeSprites.novruz_xonca = REGIONAL_CARGO_ART_DATA.novruz_xonca;
+      }
+    } else {
+      if (CARGO_ART_DATA.watermelon_whole) {
+        activeSprites.watermelon_whole = CARGO_ART_DATA.watermelon_whole;
+      }
+      if (CARGO_ART_DATA.watermelon_broken) {
+        activeSprites.watermelon_broken = CARGO_ART_DATA.watermelon_broken;
+      }
     }
     const rackKey =
       config.vehicleId === 'car_moped'
@@ -1075,8 +1092,8 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
-      // 5. Road Pickups: Collectible Watermelons in Qarpız Yolu, Coins in other modes
-      if (activeConfig.missionId === 'mission_watermelon') {
+      // 5. Road Pickups: Collectible Cargo (Qarpız / Göyçay Narı) in Cargo mode, Coins in VIP Novruz Xonçası & other modes
+      if (activeConfig.missionId === 'mission_watermelon' && (activeConfig.cargoType || 'watermelon') !== 'novruz_xonca') {
         while (nextCoinClusterX < targetX) {
           var wCount = Math.random() < 0.45 ? 2 : 1;
           var wSpacing = 3.2;
@@ -1241,12 +1258,13 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       nextRadarX = 155;
       nextMilestoneDist = 200;
 
-      // Reset Local Missions state (dynamic 4/8/20 capacity with 2 starter watermelons for Qarpız Yolu)
+      // Reset Local Missions state (dynamic 4/8/20 for Qarpız/Nar or 1 VIP tray for Novruz Xonçası)
       MELON_MAX_COUNT = getCargoMaxCount();
+      var starterCount = (activeConfig.cargoType || 'watermelon') === 'novruz_xonca' ? 1 : 2;
       melons = [];
       for (var miInit = 0; miInit < MELON_MAX_COUNT; miInit++) {
         melons.push({
-          intact: miInit < 2,
+          intact: miInit < starterCount,
           slot: miInit,
           offsetX: (miInit % 4 - 1.5) * 0.18,
           tilt: 0,
@@ -1257,6 +1275,8 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       fallingMelons = [];
       smashedMelons = [];
       melonPopCooldown = 0;
+      xoncaWarned = false;
+      xoncaShakeTimer = 0;
       nextBazaarDist = 500;
       bazaarPending = null;
       smoothLandingGraceTimer = 0;
@@ -1289,8 +1309,11 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     var ghostRecSamples = [];
     var ghostSampleTimer = 0;
     var ghostPlayCursor = 0;
+    var xoncaWarned = false;
+    var xoncaShakeTimer = 0;
 
     function getCargoMaxCount() {
+      if ((activeConfig.cargoType || 'watermelon') === 'novruz_xonca') return 1;
       if (activeConfig.vehicleId === 'car_moped') return 4;
       if (activeConfig.vehicleId === 'car_truck_village') return 20;
       return 8;
@@ -2106,6 +2129,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             }
             postToRN({ type: 'PICKUP', payload: { kind: 'COIN', amount: amt, runCoins: runCoins, fuel: Math.round(fuel) } });
           } else if (pk.kind === 'WATERMELON') {
+            var cTypePk = activeConfig.cargoType || 'watermelon';
+            var isPomPk = cTypePk === 'pomegranate';
+            var pkEmoji = isPomPk ? '🔴' : '🍉';
             var addedSlot = -1;
             var curMelons = 0;
             for (var wmi = 0; wmi < melons.length; wmi++) {
@@ -2124,7 +2150,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
                 pk.x, pk.y,
                 Math.cos(wA) * wV, Math.sin(wA) * wV + 0.9,
                 2.8 + Math.random() * 2.2,
-                wsp % 2 === 0 ? '#4ADE80' : '#FDE047',
+                isPomPk
+                  ? (wsp % 2 === 0 ? '#FB7185' : '#FDE047')
+                  : (wsp % 2 === 0 ? '#4ADE80' : '#FDE047'),
                 0.38, 0.28, false
               );
             }
@@ -2137,16 +2165,16 @@ export function buildGameHtml(config: RunSimulationConfig): string {
               addPopup(
                 pk.x,
                 pk.y + 0.85,
-                '+1 🍉 (' + curMelons + '/' + MELON_MAX_COUNT + ')',
-                '#86EFAC',
+                '+1 ' + pkEmoji + ' (' + curMelons + '/' + MELON_MAX_COUNT + ')',
+                isPomPk ? '#FDA4AF' : '#86EFAC',
                 1.08,
                 false
               );
             } else {
-              var fullBonus = 15;
+              var fullBonus = isPomPk ? 22 : 15;
               runCoins += fullBonus;
               roadCoins += fullBonus;
-              addPopup(pk.x, pk.y + 0.85, '🍉 DOLU! +15 🪙', '#FDE047', 1.05, false);
+              addPopup(pk.x, pk.y + 0.85, pkEmoji + ' DOLU! +' + fullBonus + ' 🪙', '#FDE047', 1.05, false);
               postToRN({ type: 'PICKUP', payload: { kind: 'COIN', amount: fullBonus, runCoins: runCoins, fuel: Math.round(fuel) } });
             }
           } else if (pk.kind === 'FUEL') {
@@ -2212,12 +2240,21 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
-      // Local Missions Simulation (Endless "Qarpız Yolu" Risk-Reward Bazaar & Wedding Convoy)
+      // Local Missions Simulation (Regional Cargo Bazaar & Wedding Convoy)
       if (activeConfig.missionId === 'mission_watermelon') {
+        var activeCargo = activeConfig.cargoType || 'watermelon';
+        var isPom = activeCargo === 'pomegranate';
+        var isXonca = activeCargo === 'novruz_xonca';
+        var cargoEmoji = isXonca ? '🌿' : isPom ? '🔴' : '🍉';
+        var cargoLabel = isXonca ? 'XONÇA' : isPom ? 'NAR' : 'QARPIZ';
         if (melonPopCooldown > 0) melonPopCooldown = Math.max(0, melonPopCooldown - dt);
+        if (xoncaShakeTimer > 0) xoncaShakeTimer = Math.max(0, xoncaShakeTimer - dt);
         if (smoothLandingGraceTimer > 0) smoothLandingGraceTimer = Math.max(0, smoothLandingGraceTimer - dt);
         var intactCount = 0;
         var windPush = activeConfig.hasXezriWind ? (windStrength * 0.44) : 0;
+        var springStiff = isPom ? 58 : 44;
+        var springDamp = isPom ? 4.8 : 6.0;
+        var tiltScale = isPom ? 0.68 : 0.58;
         for (var mi = 0; mi < melons.length; mi++) {
           var mel = melons[mi];
           if (!mel.intact) continue;
@@ -2229,70 +2266,96 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           }
           // Local inertia/tilt driven by vehicle pitch, angular velocity, suspension bumps, and Xəzri wind
           var windRattle = windPush > 0.05 ? Math.sin(simTime * 19 + mi * 1.7) * 0.09 * windStrength : 0;
-          var targetTilt = Math.max(-0.56, Math.min(0.56, -car.angle * 0.58 - car.omega * 0.15 - windPush + windRattle));
-          mel.vel += ((targetTilt - mel.tilt) * 44 - mel.vel * 6.0) * dt;
+          var targetTilt = Math.max(-0.56, Math.min(0.56, -car.angle * tiltScale - car.omega * (isPom ? 0.19 : 0.15) - windPush + windRattle));
+          mel.vel += ((targetTilt - mel.tilt) * springStiff - mel.vel * springDamp) * dt;
           mel.tilt += mel.vel * dt;
         }
 
         if (!isGameOver && !bazaarPending && intactCount > 0 && melonPopCooldown <= 0 && smoothLandingGraceTimer <= 0) {
-          var harshTilt = Math.abs(car.angle) > 0.82;
-          var harshLand = lastLandingImpactVy > 6.5;
-          var violentBump = Math.abs(car.omega) > 3.55;
+          var harshTilt = Math.abs(car.angle) > (isXonca ? 0.78 : 0.82);
+          var harshLand = lastLandingImpactVy > (isXonca ? 6.2 : 6.5);
+          var violentBump = Math.abs(car.omega) > (isXonca ? 3.4 : 3.55);
           var strongWindGust =
+            !isXonca &&
             activeConfig.hasXezriWind &&
             windStrength > 0.72 &&
             Math.abs(car.vx) > 10.5 &&
             Math.abs(car.angle) > 0.34;
           if (harshTilt || harshLand || violentBump || strongWindGust) {
-            var severeImpact = lastLandingImpactVy > 9.2 || Math.abs(car.angle) > 1.15;
-            var toDrop = severeImpact && intactCount > 1 ? 2 : 1;
-            var droppedNow = 0;
-            for (var pi = melons.length - 1; pi >= 0 && droppedNow < toDrop; pi--) {
-              if (melons[pi].intact) {
-                melons[pi].intact = false;
-                intactCount--;
-                droppedNow++;
-                var popDir = strongWindGust ? -1 : (car.angle >= 0 ? -1 : 1);
-                fallingMelons.push({
-                  x: car.x + melons[pi].offsetX * Math.cos(car.angle) + (droppedNow - 1) * 0.24 * popDir,
-                  y: car.y + 1.15 + (droppedNow - 1) * 0.16,
-                  vx: car.vx * 0.52 + popDir * (2.6 + Math.random() * 1.8 + droppedNow * 0.5),
-                  vy: Math.max(3.4, car.vy * 0.35 + 3.9 + droppedNow * 0.6),
-                  rot: 0,
-                  vrot: popDir * (5.2 + Math.random() * 4.5),
-                  bounces: 0,
-                });
+            if (isXonca && !xoncaWarned) {
+              // First hard slam on VIP Novruz Xonçası: vivid warning shake without spilling yet!
+              xoncaWarned = true;
+              xoncaShakeTimer = 1.25;
+              melonPopCooldown = 1.15;
+              AudioEngine.playBump(0.68);
+              cam.shake = Math.max(cam.shake, 0.22);
+              addPopup(
+                car.x,
+                car.y + 2.25,
+                '⚠️ DİQQƏT! XONÇA TİTRƏDİ — YUMŞAQ SÜR!',
+                '#FDE047',
+                1.14,
+                true
+              );
+            } else {
+              var severeImpact = lastLandingImpactVy > 9.2 || Math.abs(car.angle) > 1.15;
+              var toDrop = isXonca ? 1 : (severeImpact && intactCount > 1 ? 2 : 1);
+              var droppedNow = 0;
+              for (var pi = melons.length - 1; pi >= 0 && droppedNow < toDrop; pi--) {
+                if (melons[pi].intact) {
+                  melons[pi].intact = false;
+                  intactCount--;
+                  droppedNow++;
+                  var popDir = strongWindGust ? -1 : (car.angle >= 0 ? -1 : 1);
+                  fallingMelons.push({
+                    x: car.x + melons[pi].offsetX * Math.cos(car.angle) + (droppedNow - 1) * 0.24 * popDir,
+                    y: car.y + 1.15 + (droppedNow - 1) * 0.16,
+                    vx: car.vx * 0.52 + popDir * (2.6 + Math.random() * 1.8 + droppedNow * 0.5),
+                    vy: Math.max(3.4, car.vy * 0.35 + 3.9 + droppedNow * 0.6),
+                    rot: 0,
+                    vrot: popDir * (5.2 + Math.random() * 4.5),
+                    bounces: 0,
+                  });
+                }
               }
-            }
-            if (droppedNow > 0) {
-              melonPopCooldown = 0.82;
-              AudioEngine.playBump(severeImpact ? 0.9 : 0.7);
-              cam.shake = Math.max(cam.shake, severeImpact ? 0.26 : 0.16);
-              if (intactCount > 0) {
-                addPopup(
-                  car.x,
-                  car.y + 2.2,
-                  (strongWindGust ? '💨 KÜLƏK! ' : '🍉 ') + '-' + droppedNow + ' QARPIZ DÜŞDÜ! (' + intactCount + '/' + MELON_MAX_COUNT + ')',
-                  '#FCA5A5',
-                  1.1,
-                  true
-                );
-              } else {
-                addPopup(
-                  car.x,
-                  car.y + 2.2,
-                  '🍉 YÜK BOŞALDI! Yoldan qarpız yığ!',
-                  '#FCA5A5',
-                  1.15,
-                  true
-                );
+              if (droppedNow > 0) {
+                melonPopCooldown = 0.82;
+                AudioEngine.playBump(severeImpact ? 0.9 : 0.7);
+                cam.shake = Math.max(cam.shake, severeImpact ? 0.26 : 0.16);
+                if (isXonca) {
+                  addPopup(car.x, car.y + 2.25, '🌿 NOVRUZ XONÇASI AŞDI!', '#F87171', 1.2, true);
+                  triggerGameOver('MISSION_FAILED', {
+                    missionId: 'mission_watermelon',
+                    missionSuccess: false,
+                    missionTitle: '🌿 NOVRUZ XONÇASI AŞDI!',
+                    missionSubtitle: 'İkinci sərt zərbə xonçanı aşırdı — yumşaq enişlərlə yenidən sına!',
+                  });
+                } else if (intactCount > 0) {
+                  addPopup(
+                    car.x,
+                    car.y + 2.2,
+                    (strongWindGust ? '💨 KÜLƏK! ' : cargoEmoji + ' ') + '-' + droppedNow + ' ' + cargoLabel + ' DÜŞDÜ! (' + intactCount + '/' + MELON_MAX_COUNT + ')',
+                    '#FCA5A5',
+                    1.1,
+                    true
+                  );
+                } else {
+                  addPopup(
+                    car.x,
+                    car.y + 2.2,
+                    cargoEmoji + ' YÜK BOŞALDI! Yoldan ' + cargoLabel.toLowerCase() + ' yığ!',
+                    '#FCA5A5',
+                    1.15,
+                    true
+                  );
+                }
               }
             }
           }
         }
         lastLandingImpactVy = 0;
 
-        // Update tumbling watermelons -> smash into watermelon_broken on road impact with juicy splash!
+        // Update tumbling cargo -> smash into broken sprite on road impact with juicy splash!
         for (var fi = fallingMelons.length - 1; fi >= 0; fi--) {
           var fm = fallingMelons[fi];
           fm.vy += GRAVITY * dt;
@@ -2306,7 +2369,11 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             for (var sp = 0; sp < splashN; sp++) {
               var sA = Math.PI * (0.1 + Math.random() * 0.8);
               var sV = 2.4 + Math.random() * 4.6;
-              var sCol = sp % 5 === 0 ? '#111827' : sp % 4 === 0 ? '#16A34A' : (sp % 2 === 0 ? '#EF4444' : '#DC2626');
+              var sCol = isXonca
+                ? (sp % 3 === 0 ? '#FDE047' : sp % 2 === 0 ? '#4ADE80' : '#FB7185')
+                : isPom
+                  ? (sp % 4 === 0 ? '#9F1239' : sp % 2 === 0 ? '#E11D48' : '#FB7185')
+                  : (sp % 5 === 0 ? '#111827' : sp % 4 === 0 ? '#16A34A' : (sp % 2 === 0 ? '#EF4444' : '#DC2626'));
               spawnParticle(
                 fm.x, fmGround,
                 Math.cos(sA) * sV, Math.sin(sA) * sV + 1.1,
@@ -2330,7 +2397,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           }
         }
 
-        // Decay smashed watermelon decals on the road
+        // Decay smashed cargo decals on the road
         for (var smi = smashedMelons.length - 1; smi >= 0; smi--) {
           smashedMelons[smi].life -= dt;
           if (smashedMelons[smi].life <= 0) {
@@ -2343,13 +2410,18 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           if (intactCount > 0) {
             var fullReward = activeConfig.missionFullRewardAvailable !== false;
             var bMult = getBazaarMultiplier(nextBazaarDist);
-            var rawBCoins = Math.round(intactCount * 85 * bMult);
-            var rawBBG = getBazaarBlackGold(nextBazaarDist);
+            var rawBCoins = isXonca
+              ? Math.round(450 * 3.0 * bMult)
+              : Math.round(intactCount * 85 * (isPom ? 1.5 : 1.0) * bMult);
+            var rawBBG = isXonca
+              ? (nextBazaarDist >= 2000 ? 8 : nextBazaarDist >= 1500 ? 6 : nextBazaarDist >= 1000 ? 4 : 2)
+              : getBazaarBlackGold(nextBazaarDist);
             var payCoins = fullReward ? rawBCoins : Math.round(rawBCoins * 0.35);
             var payBG = fullReward ? rawBBG : 0;
             bazaarPending = {
               checkpointDist: nextBazaarDist,
               nextCheckpointDist: nextBazaarDist + 500,
+              cargoType: activeCargo,
               melonsIntact: intactCount,
               melonsMax: MELON_MAX_COUNT,
               multiplier: bMult,
@@ -2368,7 +2440,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             addPopup(
               car.x,
               car.y + 2.2,
-              '🍉 Boş gəldin! Növbəti bazar: ' + nextBazaarDist + 'm',
+              cargoEmoji + ' Boş gəldin! Növbəti bazar: ' + nextBazaarDist + 'm',
               '#FDE047',
               1.1,
               true
@@ -2635,6 +2707,8 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           for (var mc = 0; mc < melons.length; mc++) if (melons[mc].intact) mLeft++;
           missionHudPayload = {
             missionId: 'mission_watermelon',
+            cargoType: activeConfig.cargoType || 'watermelon',
+            xoncaWarned: xoncaWarned,
             melonsLeft: mLeft,
             melonsMax: MELON_MAX_COUNT,
             targetDistance: nextBazaarDist,
@@ -3531,13 +3605,14 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           var sz = Math.max(24, 0.72 * ppm);
           if (coinImg) ctx.drawImage(coinImg, pt.sx - sz * 0.5, pt.sy - sz * 0.5, sz, sz);
         } else if (pk.kind === 'WATERMELON') {
-          var wmImg = getImg('watermelon_whole');
+          var isPomDraw = (activeConfig.cargoType || 'watermelon') === 'pomegranate';
+          var wmImg = getImg(isPomDraw ? 'pomegranate_whole' : 'watermelon_whole');
           var wH = Math.max(30, 0.92 * ppm);
           var wAsp = wmImg ? wmImg.naturalWidth / Math.max(1, wmImg.naturalHeight) : 0.88;
           var wW = wH * wAsp;
           var wmHalo = ctx.createRadialGradient(pt.sx, pt.sy, wH * 0.12, pt.sx, pt.sy, wH * 0.9);
-          wmHalo.addColorStop(0, 'rgba(74, 222, 128, 0.45)');
-          wmHalo.addColorStop(1, 'rgba(74, 222, 128, 0)');
+          wmHalo.addColorStop(0, isPomDraw ? 'rgba(251, 113, 133, 0.5)' : 'rgba(74, 222, 128, 0.45)');
+          wmHalo.addColorStop(1, isPomDraw ? 'rgba(251, 113, 133, 0)' : 'rgba(74, 222, 128, 0)');
           ctx.fillStyle = wmHalo;
           ctx.beginPath();
           ctx.arc(pt.sx, pt.sy, wH * 0.9, 0, Math.PI * 2);
@@ -3915,9 +3990,12 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
-      // 7b. Real Attached PNG Cargo Racks (rack_moped / rack_07 / rack_truck) & Stacked Illustrated Watermelons
+      // 7b. Real Attached PNG Cargo Racks (rack_moped / rack_07 / rack_truck) & Regional Cargoes (Qarpız / Nar / VIP Novruz Xonçası)
       if (activeConfig.missionId === 'mission_watermelon') {
         var vehId = activeConfig.vehicleId;
+        var activeCargoDraw = activeConfig.cargoType || 'watermelon';
+        var isXoncaDraw = activeCargoDraw === 'novruz_xonca';
+        var isPomDrawVeh = activeCargoDraw === 'pomegranate';
         var rackKey =
           vehId === 'car_moped'
             ? 'rack_moped'
@@ -3925,12 +4003,16 @@ export function buildGameHtml(config: RunSimulationConfig): string {
               ? 'rack_truck'
               : 'rack_07';
         var rackImg = getImg(rackKey);
-        var melonImg = getImg('watermelon_whole');
+        var cargoSpriteKey = isXoncaDraw
+          ? 'novruz_xonca'
+          : isPomDrawVeh
+            ? 'pomegranate_whole'
+            : 'watermelon_whole';
+        var melonImg = getImg(cargoSpriteKey);
 
         // Exact pixel-flush rack anchoring per cargo vehicle (strictly inside chassis transform!)
         var rackW, rackH, rackX, rackY, colsPerRow, melonW, rowStepY, baseY;
         if (vehId === 'car_moped') {
-          // Mounted flush on the moped rear carrier behind the rider (capacity: 4 = 2x2)
           rackW = spriteW * 0.31;
           rackH = rackImg
             ? rackW * (rackImg.naturalHeight / Math.max(1, rackImg.naturalWidth))
@@ -3942,7 +4024,6 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           rowStepY = melonW * 0.72;
           baseY = rackY + rackH * 0.46;
         } else if (vehId === 'car_truck_village') {
-          // Mounted flush INSIDE/ON the rear wooden truck bed (NOT on top of the cab roof!) (capacity: 20 = 7+7+6)
           rackW = spriteW * 0.46;
           rackH = rackImg
             ? rackW * (rackImg.naturalHeight / Math.max(1, rackImg.naturalWidth))
@@ -3954,7 +4035,6 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           rowStepY = melonW * 0.74;
           baseY = rackY + rackH * 0.38;
         } else {
-          // car_07: rubber feet sitting flush ON TOP of the 07's roof (capacity: 8 = 4+4)
           rackW = spriteW * 0.44;
           rackH = rackImg
             ? rackW * (rackImg.naturalHeight / Math.max(1, rackImg.naturalWidth))
@@ -3967,46 +4047,76 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           baseY = rackY + rackH * 0.34;
         }
 
-        var melonAspect = melonImg
-          ? melonImg.naturalWidth / Math.max(1, melonImg.naturalHeight)
-          : 0.88;
-        var melonH = melonW / Math.max(0.5, melonAspect);
-
-        // Layer 1: Stacked watermelon_whole.png sprites inside the rack (behind front slats/rim)
+        // Layer 1: Regional cargo inside the rack (behind front slats/rim)
         if (melonImg && melonImg.complete && melonImg.naturalWidth > 0) {
-          for (var mi = 0; mi < melons.length; mi++) {
-            var mel = melons[mi];
-            if (!mel.intact) continue;
-            var row = Math.floor(mi / colsPerRow);
-            var col = mi % colsPerRow;
-            var rowItems =
-              vehId === 'car_truck_village' && row === 2 ? 6 : colsPerRow;
-            var uSpan = 0.78;
-            var uStart = 0.5 - uSpan * 0.5;
-            var uPos =
-              rowItems <= 1
-                ? 0.5
-                : uStart + (col / (rowItems - 1)) * uSpan;
-            var sway = mel.tilt * (3.6 + row * 3.2);
-            var jiggleY = Math.abs(mel.tilt) * 1.4;
-            var mx = rackX + rackW * uPos + sway;
-            var my = baseY - row * rowStepY + jiggleY;
-            var sc = mel.popScale || 1;
-            ctx.save();
-            ctx.translate(mx, my);
-            ctx.rotate(mel.tilt * 0.9);
-            ctx.drawImage(
-              melonImg,
-              (-melonW * sc) * 0.5,
-              (-melonH * sc) * 0.5,
-              melonW * sc,
-              melonH * sc
-            );
-            ctx.restore();
+          if (isXoncaDraw) {
+            if (melons[0] && melons[0].intact) {
+              var xMel = melons[0];
+              var xAsp = melonImg.naturalWidth / Math.max(1, melonImg.naturalHeight);
+              var xW = rackW * (vehId === 'car_moped' ? 0.92 : 0.72);
+              var xH = xW / Math.max(0.5, xAsp);
+              var warnVibX = xoncaShakeTimer > 0 ? Math.sin(simTime * 54) * 3.5 : 0;
+              var warnVibRot = xoncaShakeTimer > 0 ? Math.sin(simTime * 46) * 0.12 : 0;
+              var xCx = rackX + rackW * 0.5 + xMel.tilt * 5 + warnVibX;
+              var xCy = rackY + rackH * 0.16;
+              ctx.save();
+              ctx.translate(xCx, xCy);
+              // Subtle pulsing golden VIP aura (turns amber-red briefly on warning!)
+              var auraR = Math.max(xW, xH) * 0.78;
+              var auraPulse = 0.42 + 0.18 * Math.sin(simTime * 5.2);
+              var xAura = ctx.createRadialGradient(0, 0, auraR * 0.15, 0, 0, auraR);
+              if (xoncaWarned) {
+                xAura.addColorStop(0, 'rgba(251, 146, 60, ' + (auraPulse + 0.18).toFixed(2) + ')');
+                xAura.addColorStop(1, 'rgba(251, 146, 60, 0)');
+              } else {
+                xAura.addColorStop(0, 'rgba(253, 224, 71, ' + auraPulse.toFixed(2) + ')');
+                xAura.addColorStop(1, 'rgba(253, 224, 71, 0)');
+              }
+              ctx.fillStyle = xAura;
+              ctx.beginPath();
+              ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.rotate(xMel.tilt * 0.6 + warnVibRot);
+              ctx.drawImage(melonImg, -xW * 0.5, -xH * 0.62, xW, xH);
+              ctx.restore();
+            }
+          } else {
+            var melonAspect = melonImg.naturalWidth / Math.max(1, melonImg.naturalHeight);
+            var melonH = melonW / Math.max(0.5, melonAspect);
+            for (var mi = 0; mi < melons.length; mi++) {
+              var mel = melons[mi];
+              if (!mel.intact) continue;
+              var row = Math.floor(mi / colsPerRow);
+              var col = mi % colsPerRow;
+              var rowItems =
+                vehId === 'car_truck_village' && row === 2 ? 6 : colsPerRow;
+              var uSpan = 0.78;
+              var uStart = 0.5 - uSpan * 0.5;
+              var uPos =
+                rowItems <= 1
+                  ? 0.5
+                  : uStart + (col / (rowItems - 1)) * uSpan;
+              var sway = mel.tilt * (3.6 + row * 3.2);
+              var jiggleY = Math.abs(mel.tilt) * (isPomDrawVeh ? 2.2 : 1.4);
+              var mx = rackX + rackW * uPos + sway;
+              var my = baseY - row * rowStepY + jiggleY;
+              var sc = mel.popScale || 1;
+              ctx.save();
+              ctx.translate(mx, my);
+              ctx.rotate(mel.tilt * 0.9);
+              ctx.drawImage(
+                melonImg,
+                (-melonW * sc) * 0.5,
+                (-melonH * sc) * 0.5,
+                melonW * sc,
+                melonH * sc
+              );
+              ctx.restore();
+            }
           }
         }
 
-        // Layer 2: Preloaded transparent PNG cargo rack in front so slats/rim cradle the melons
+        // Layer 2: Preloaded transparent PNG cargo rack in front so slats/rim cradle the cargo
         if (rackImg && rackImg.complete && rackImg.naturalWidth > 0) {
           ctx.drawImage(rackImg, rackX, rackY, rackW, rackH);
         }
@@ -4372,15 +4482,28 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.restore();
         }
 
-        // 2. Smashed watermelons sitting briefly on the road (watermelon_broken.png)
-        var brokenImg = getImg('watermelon_broken');
+        // 2. Smashed regional cargo sitting briefly on the road
+        var wCargoType = activeConfig.cargoType || 'watermelon';
+        var brokenKey =
+          wCargoType === 'pomegranate'
+            ? 'pomegranate_broken'
+            : wCargoType === 'novruz_xonca'
+              ? 'novruz_xonca'
+              : 'watermelon_broken';
+        var wholeKey =
+          wCargoType === 'pomegranate'
+            ? 'pomegranate_whole'
+            : wCargoType === 'novruz_xonca'
+              ? 'novruz_xonca'
+              : 'watermelon_whole';
+        var brokenImg = getImg(brokenKey);
         if (brokenImg && brokenImg.complete && brokenImg.naturalWidth > 0) {
           var bAsp = brokenImg.naturalWidth / Math.max(1, brokenImg.naturalHeight);
           for (var smi = 0; smi < smashedMelons.length; smi++) {
             var sm = smashedMelons[smi];
             var spPt = worldToScreen(sm.x, sm.y, camX, camY, ppm);
             if (spPt.sx < -60 || spPt.sx > width + 60) continue;
-            var smH = Math.max(22, 0.62 * ppm);
+            var smH = Math.max(22, (wCargoType === 'novruz_xonca' ? 0.85 : 0.62) * ppm);
             var smW = smH * bAsp;
             ctx.save();
             ctx.globalAlpha = Math.min(1, sm.life / 0.9);
@@ -4391,15 +4514,15 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           }
         }
 
-        // 3. Tumbling falling watermelons (watermelon_whole.png)
-        var fallImg = getImg('watermelon_whole');
+        // 3. Tumbling falling regional cargo
+        var fallImg = getImg(wholeKey);
         if (fallImg && fallImg.complete && fallImg.naturalWidth > 0) {
           var fAsp = fallImg.naturalWidth / Math.max(1, fallImg.naturalHeight);
           for (var fi = 0; fi < fallingMelons.length; fi++) {
             var fm = fallingMelons[fi];
             var fp = worldToScreen(fm.x, fm.y, camX, camY, ppm);
             if (fp.sx < -50 || fp.sx > width + 50) continue;
-            var fH = Math.max(22, 0.66 * ppm);
+            var fH = Math.max(22, (wCargoType === 'novruz_xonca' ? 0.88 : 0.66) * ppm);
             var fW = fH * fAsp;
             ctx.save();
             ctx.translate(fp.sx, fp.sy);

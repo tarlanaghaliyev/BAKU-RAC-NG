@@ -169,6 +169,15 @@ export interface MapDefinition {
 
 export type MissionId = 'mission_watermelon' | 'mission_wedding';
 
+export type CargoType = 'watermelon' | 'pomegranate' | 'novruz_xonca';
+
+export type TourStageId =
+  | 'tour_absheron'
+  | 'tour_lenkeran'
+  | 'tour_gobustan'
+  | 'tour_sheki'
+  | 'tour_xinaliq';
+
 /** Compact ghost replay frame: [timeSec, xMeters, yMeters, angleRad] sampled every 0.25s */
 export type GhostSample = [number, number, number, number];
 
@@ -185,6 +194,8 @@ export interface RunSimulationConfig {
   gaugeStyle: GaugeStyle;
   mapId: MapId;
   missionId?: MissionId;
+  cargoType?: CargoType;
+  tourStageId?: TourStageId;
   /** True when the player still has 100% full daily mission reward quota remaining today */
   missionFullRewardAvailable?: boolean;
   licensePlate: LicensePlateId;
@@ -228,6 +239,8 @@ export type WindPhase = 'CALM' | 'WARNING' | 'GUST';
 
 export interface MissionHudTelemetry {
   missionId: MissionId;
+  cargoType?: CargoType;
+  xoncaWarned?: boolean;
   melonsLeft?: number;
   melonsMax?: number;
   targetDistance?: number;
@@ -242,6 +255,7 @@ export interface MissionHudTelemetry {
 export interface BazaarCheckpointPayload {
   checkpointDist: number;
   nextCheckpointDist: number;
+  cargoType?: CargoType;
   melonsIntact: number;
   melonsMax: number;
   multiplier: number;
@@ -405,6 +419,8 @@ export interface SavedProfile {
   tutorialCompleted: boolean;
   ghostReplaysByMap: Partial<Record<MapId, GhostSample[]>>;
   stats: PlayerStats;
+  tourStarsByStage: Record<string, number>;
+  claimedTourChests: number[];
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;
@@ -423,6 +439,8 @@ export interface GameUiState {
   isReady: boolean;
   isTestDrive: boolean;
   activeMissionId: MissionId | null;
+  activeCargoType?: CargoType;
+  activeTourStageId?: TourStageId | null;
   missionHud?: MissionHudTelemetry;
   bazaarCheckpoint: BazaarCheckpointPayload | null;
   missionTitle?: string;

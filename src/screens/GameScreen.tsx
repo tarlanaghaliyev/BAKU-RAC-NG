@@ -20,9 +20,11 @@ import {
   getQarpizCargoSpec,
   getVehicleById,
 } from '../data/vehicles';
+import { getTourStageById } from '../data/tour';
 import { buildGameHtml } from '../game/gameHtml';
 import { getDailyMissionRewardStatus } from '../utils/storage';
 import type {
+  CargoType,
   GameOverReason,
   GameUiState,
   GhostSample,
@@ -30,6 +32,7 @@ import type {
   RunSimulationConfig,
   SavedProfile,
   TestDriveConfig,
+  TourStageId,
   VehicleControlInput,
   VehicleId,
   WebViewToRNMessage,
@@ -39,6 +42,8 @@ interface GameScreenProps {
   profile: SavedProfile;
   testDrive: TestDriveConfig | null;
   activeMissionId: MissionId | null;
+  activeCargoType?: CargoType;
+  activeTourStageId?: TourStageId | null;
   missionVehicleId?: VehicleId | null;
   onCommitRun: (
     finalDistance: number,
@@ -77,11 +82,25 @@ function resolveEffectiveVehicleId(
   return raw;
 }
 
+function resolveEffectiveMapId(
+  profile: SavedProfile,
+  testDrive: TestDriveConfig | null,
+  activeTourStageId?: TourStageId | null
+) {
+  if (activeTourStageId) {
+    const st = getTourStageById(activeTourStageId);
+    if (st) return st.mapId;
+  }
+  return testDrive?.mapId ?? profile.selectedMapId;
+}
+
 function buildRunConfig(
   profile: SavedProfile,
   testDrive: TestDriveConfig | null,
   activeMissionId: MissionId | null,
-  missionVehicleId?: VehicleId | null
+  missionVehicleId?: VehicleId | null,
+  activeCargoType?: CargoType,
+  activeTourStageId?: TourStageId | null
 ): RunSimulationConfig {
   const activeVehicleId = resolveEffectiveVehicleId(
     profile,
@@ -89,7 +108,11 @@ function buildRunConfig(
     activeMissionId,
     missionVehicleId
   );
-  const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
+  const activeMapId = resolveEffectiveMapId(
+    profile,
+    testDrive,
+    activeTourStageId
+  );
   const vehicle = getVehicleById(activeVehicleId);
   const upgrades = profile.upgradesByVehicle[activeVehicleId];
   const map = getMapById(activeMapId);
@@ -100,6 +123,8 @@ function buildRunConfig(
     gaugeStyle: vehicle.gaugeStyle,
     mapId: activeMapId,
     missionId: activeMissionId ?? undefined,
+    cargoType: activeMissionId === 'mission_watermelon' ? (activeCargoType ?? 'watermelon') : undefined,
+    tourStageId: activeTourStageId ?? undefined,
     missionFullRewardAvailable: missionRewardStatus.hasFullReward,
     licensePlate: profile.selectedPlate,
     bestDistance:
@@ -142,7 +167,9 @@ function createInitialUiState(
   profile: SavedProfile,
   testDrive: TestDriveConfig | null,
   activeMissionId: MissionId | null,
-  missionVehicleId?: VehicleId | null
+  missionVehicleId?: VehicleId | null,
+  activeCargoType?: CargoType,
+  activeTourStageId?: TourStageId | null
 ): GameUiState {
   const activeVehicleId = resolveEffectiveVehicleId(
     profile,
@@ -150,19 +177,28 @@ function createInitialUiState(
     activeMissionId,
     missionVehicleId
   );
-  const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
+  const activeMapId = resolveEffectiveMapId(
+    profile,
+    testDrive,
+    activeTourStageId
+  );
   const cargoSpec = getQarpizCargoSpec(activeVehicleId);
+  const isXonca = activeCargoType === 'novruz_xonca';
   return {
     isReady: false,
     isTestDrive: Boolean(testDrive),
     activeMissionId,
+    activeCargoType: activeCargoType ?? 'watermelon',
+    activeTourStageId: activeTourStageId ?? null,
     bazaarCheckpoint: null,
     missionHud:
       activeMissionId === 'mission_watermelon'
         ? {
             missionId: 'mission_watermelon',
-            melonsLeft: 2,
-            melonsMax: cargoSpec.capacity,
+            cargoType: activeCargoType ?? 'watermelon',
+            xoncaWarned: false,
+            melonsLeft: isXonca ? 1 : 2,
+            melonsMax: isXonca ? 1 : cargoSpec.capacity,
             targetDistance: 500,
             bazaarMultiplier: 1.0,
           }
@@ -224,6 +260,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   profile,
   testDrive,
   activeMissionId,
+  activeCargoType,
+  activeTourStageId,
   missionVehicleId,
   onCommitRun,
   onSpendBlackGold,
@@ -249,6 +287,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   testDriveRef.current = testDrive;
   const activeMissionRef = useRef<MissionId | null>(activeMissionId);
   activeMissionRef.current = activeMissionId;
+  const activeCargoRef = useRef<CargoType | undefined>(activeCargoType);
+  activeCargoRef.current = activeCargoType;
+  const activeTourRef = useRef<TourStageId | null | undefined>(activeTourStageId);
+  activeTourRef.current = activeTourStageId;
   const missionVehicleRef = useRef<VehicleId | null | undefined>(missionVehicleId);
   missionVehicleRef.current = missionVehicleId;
   const webViewReadyRef = useRef(false);
@@ -274,7 +316,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [coinCombo, setCoinCombo] = useState(0);
   const coinComboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [uiState, setUiState] = useState<GameUiState>(() =>
-    createInitialUiState(profile, testDrive, activeMissionId, missionVehicleId)
+    createInitialUiState(
+      profile,
+      testDrive,
+      activeMissionId,
+      missionVehicleId,
+      activeCargoType,
+      activeTourStageId
+    )
   );
 
   useEffect(() => {
@@ -305,10 +354,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     activeMissionId,
     missionVehicleId
   );
-  const effectiveMapId = testDrive?.mapId ?? profile.selectedMapId;
+  const effectiveMapId = resolveEffectiveMapId(
+    profile,
+    testDrive,
+    activeTourStageId
+  );
 
-  // Surgical per-run HTML payload (~75% lighter): memoized per active vehicle + map + mission + upgrade levels
-  const runSignature = `${effectiveVehicleId}|${effectiveMapId}|${Boolean(testDrive)}|${activeMissionId ?? ''}|${JSON.stringify(
+  // Surgical per-run HTML payload (~75% lighter): memoized per active vehicle + map + mission + cargo + tour + upgrade levels
+  const runSignature = `${effectiveVehicleId}|${effectiveMapId}|${Boolean(testDrive)}|${activeMissionId ?? ''}|${activeCargoType ?? ''}|${activeTourStageId ?? ''}|${JSON.stringify(
     profile.upgradesByVehicle[effectiveVehicleId]
   )}`;
   const gameHtml = useMemo(
@@ -318,7 +371,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           profileRef.current,
           testDriveRef.current,
           activeMissionRef.current,
-          missionVehicleRef.current
+          missionVehicleRef.current,
+          activeCargoRef.current,
+          activeTourRef.current
         )
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps

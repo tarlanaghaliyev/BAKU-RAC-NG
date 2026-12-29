@@ -205,6 +205,8 @@ export function createDefaultProfile(): SavedProfile {
     tutorialCompleted: false,
     ghostReplaysByMap: {},
     stats: createDefaultStats(),
+    tourStarsByStage: {},
+    claimedTourChests: [],
     selectedVehicleId: 'car_07',
     selectedMapId: 'map_bulvar',
     selectedPlate: '10-YX-007',
@@ -462,6 +464,25 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
       ? Math.max(0, Math.floor(raw.dailyMissionCompletions))
       : 0;
 
+  const tourStarsByStage: Record<string, number> = {};
+  const rawTourStars = raw.tourStarsByStage as Record<string, unknown> | undefined;
+  if (rawTourStars && typeof rawTourStars === 'object') {
+    for (const [k, v] of Object.entries(rawTourStars)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        tourStarsByStage[k] = Math.max(0, Math.min(3, Math.floor(v)));
+      }
+    }
+  }
+  const claimedTourChests: number[] = Array.isArray(raw.claimedTourChests)
+    ? Array.from(
+        new Set(
+          raw.claimedTourChests.filter(
+            (n): n is number => n === 3 || n === 9 || n === 15
+          )
+        )
+      )
+    : [];
+
   return {
     totalCoins: sanitizeDist(raw.totalCoins),
     blackGold,
@@ -475,6 +496,8 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
     tutorialCompleted: Boolean(raw.tutorialCompleted),
     ghostReplaysByMap,
     stats,
+    tourStarsByStage,
+    claimedTourChests,
     selectedVehicleId,
     selectedMapId,
     selectedPlate,

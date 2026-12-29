@@ -15,12 +15,24 @@ import { VehicleCompositePreview } from '../components/VehicleCompositePreview';
 import { UI_ASSETS } from '../data/assets';
 import { MAPS } from '../data/maps';
 import {
+  REGIONAL_CARGOS,
+  TOUR_MILESTONE_CHESTS,
+  TOUR_STAGES,
+  getTotalTourStars,
+} from '../data/tour';
+import {
   QARPIZ_CARGO_ROSTER,
   getDefaultQarpizVehicleId,
   getVehicleById,
 } from '../data/vehicles';
 import { MAPS_ART_DATA } from '../game/mapsArtData';
-import type { MissionId, SavedProfile, VehicleId } from '../types/game';
+import type {
+  CargoType,
+  MissionId,
+  SavedProfile,
+  TourStageId,
+  VehicleId,
+} from '../types/game';
 import { getDailyMissionRewardStatus } from '../utils/storage';
 
 const MELON_STAR_MILESTONES = [10, 25, 50] as const;
@@ -31,21 +43,26 @@ interface EventsScreenProps {
   onStartMission: (
     missionId: MissionId,
     overrideVehicleId?: VehicleId,
-    isTestDrive?: boolean
+    isTestDrive?: boolean,
+    cargoType?: CargoType
   ) => void;
+  onStartTourStage: (stageId: TourStageId) => void;
+  onClaimTourChest: (starsRequired: number) => void;
   onChangeVehicle: () => void;
   onOpenSettings: () => void;
   onReturnHome: () => void;
 }
 
 /**
- * Clean 3-Mode Swipeable Selector ("Sərbəst Sürüş" · "🍉 Qarpız Yolu" · "🎊 Toy Karvanı").
+ * Clean Swipeable Mode Selector ("Sərbəst Sürüş" · "🗺️ Azərbaycan Turu" · "🍉 Yük Yolu" · "🎊 Toy Karvanı").
  * Supports mobile touch swipe AND desktop ◀ / ▶ buttons, mouse wheel, drag, and Arrow keys.
  */
 export const EventsScreen: React.FC<EventsScreenProps> = ({
   profile,
   onStartFreeDrive,
   onStartMission,
+  onStartTourStage,
+  onClaimTourChest,
   onChangeVehicle,
   onOpenSettings,
   onReturnHome,
@@ -59,8 +76,11 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       profile.unlockedVehicles
     )
   );
+  const [selectedCargoType, setSelectedCargoType] =
+    useState<CargoType>('watermelon');
   const selectedCargoUnlocked =
     profile.unlockedVehicles.includes(selectedCargoId);
+  const totalTourStars = getTotalTourStars(profile.tourStarsByStage);
 
   const activeVehicle = getVehicleById(profile.selectedVehicleId);
   const dailyMissionStatus = getDailyMissionRewardStatus(profile);
@@ -395,12 +415,143 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               </Pressable>
             </View>
 
-            {/* MODE 2: 🍉 QARPIZ YOLU (ENDLESS RISK-REWARD BAZAAR MODE) */}
+            {/* MODE 2: 🗺️ AZƏRBAYCAN TURU (5-STAGE STAR-PROGRESSION CAMPAIGN) */}
+            <View
+              style={[
+                styles.modeCard,
+                {
+                  width: 342,
+                  borderColor: 'rgba(56, 189, 248, 0.78)',
+                  backgroundColor: 'rgba(11, 22, 42, 0.95)',
+                },
+              ]}
+            >
+              <View style={styles.cardTopRow}>
+                <View style={styles.cardTitleGroup}>
+                  <View
+                    style={[
+                      styles.emojiBadge,
+                      {
+                        backgroundColor: 'rgba(12, 74, 110, 0.85)',
+                        borderColor: 'rgba(125, 211, 252, 0.75)',
+                      },
+                    ]}
+                  >
+                    <Text style={styles.cardEmoji}>🗺️</Text>
+                  </View>
+                  <View style={{ flexShrink: 1 }}>
+                    <View style={styles.tagRow}>
+                      <Text style={[styles.modeTag, { color: '#7DD3FC' }]}>
+                        5 MƏRHƏLƏLİ KAMPANİYA
+                      </Text>
+                      <View style={styles.starCountPill}>
+                        <Text style={styles.starCountText}>
+                          ★ {totalTourStars}/15
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.cardTitle}>Azərbaycan Turu</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Claimable 3★ / 9★ / 15★ Tour Milestone Chests */}
+              <View style={styles.tourChestRow}>
+                {TOUR_MILESTONE_CHESTS.map((chest) => {
+                  const claimed = (profile.claimedTourChests ?? []).includes(
+                    chest.starsRequired
+                  );
+                  const ready = totalTourStars >= chest.starsRequired && !claimed;
+                  return (
+                    <Pressable
+                      key={chest.starsRequired}
+                      accessibilityRole="button"
+                      disabled={!ready}
+                      onPress={() => onClaimTourChest(chest.starsRequired)}
+                      style={({ pressed }) => [
+                        styles.tourChestChip,
+                        claimed && styles.tourChestChipClaimed,
+                        ready && styles.tourChestChipReady,
+                        pressed && ready && styles.pressed,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.tourChestText,
+                          ready && { color: '#FEF08A' },
+                          claimed && { color: '#86EFAC' },
+                        ]}
+                      >
+                        {claimed
+                          ? `✓ ${chest.starsRequired}★`
+                          : ready
+                            ? `🎁 ${chest.starsRequired}★ Al!`
+                            : `🔒 ${chest.starsRequired}★`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* 5 Progressive Azerbaijan Tour Stages */}
+              <View style={styles.tourStagesList}>
+                {TOUR_STAGES.map((stage) => {
+                  const unlocked = totalTourStars >= stage.unlockStars;
+                  const earned = Math.max(
+                    0,
+                    Math.min(3, profile.tourStarsByStage?.[stage.id] ?? 0)
+                  );
+                  return (
+                    <Pressable
+                      key={stage.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={stage.title}
+                      disabled={!unlocked}
+                      onPress={() => onStartTourStage(stage.id)}
+                      style={({ pressed }) => [
+                        styles.tourStageRow,
+                        !unlocked && styles.tourStageRowLocked,
+                        pressed && unlocked && styles.pressed,
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.tourStageTitle,
+                            !unlocked && { color: '#94A3B8' },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {stage.order}. {stage.title}
+                        </Text>
+                        <Text style={styles.tourStageTargets} numberOfLines={1}>
+                          {unlocked
+                            ? `★${stage.starTargets[0]}m · ★★${stage.starTargets[1]}m · ★★★${stage.starTargets[2]}m`
+                            : `🔒 ${stage.unlockStars} ★ ilə açılır`}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          styles.tourStageStars,
+                          !unlocked && { color: '#64748B' },
+                        ]}
+                      >
+                        {unlocked
+                          ? `${'★'.repeat(earned)}${'☆'.repeat(3 - earned)} ▶`
+                          : '🔒'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* MODE 3: 🍉 QARPIZ / YÜK YOLU (REGIONAL CARGOES + 3 CARGO VEHICLES) */}
             <View
               style={[
                 styles.modeCard,
                 styles.modeCardFeatured,
-                { borderColor: 'rgba(34, 197, 94, 0.78)' },
+                { width: 322, borderColor: 'rgba(34, 197, 94, 0.78)' },
               ]}
             >
               <View style={styles.cardTopRow}>
@@ -414,12 +565,18 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                       },
                     ]}
                   >
-                    <Text style={styles.cardEmoji}>🍉</Text>
+                    <Text style={styles.cardEmoji}>
+                      {selectedCargoType === 'novruz_xonca'
+                        ? '🌿'
+                        : selectedCargoType === 'pomegranate'
+                          ? '🔴'
+                          : '🍉'}
+                    </Text>
                   </View>
                   <View style={{ flexShrink: 1 }}>
                     <View style={styles.tagRow}>
                       <Text style={[styles.modeTag, { color: '#4ADE80' }]}>
-                        SONSUZ RİSK-MÜKAFAT
+                        REGİONAL YÜK DAŞIMA
                       </Text>
                       <View style={styles.starCountPill}>
                         <Text style={styles.starCountText}>
@@ -428,17 +585,45 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                         </Text>
                       </View>
                     </View>
-                    <Text style={styles.cardTitle}>Qarpız Yolu</Text>
+                    <Text style={styles.cardTitle}>Qarpız & Yük Yolu</Text>
                   </View>
                 </View>
               </View>
 
-              <Text style={styles.cardDesc} numberOfLines={2}>
-                Yoldan qarpız yığ, baqajda qoru! Hər 500m bazarda sat (1.0× →
-                3.5×) və ya risk edib davam et!
-              </Text>
+              {/* 3 Authentic Azerbaijani Cargo Types (Sabirabad Qarpızı 1x · Göyçay Narı 1.5x · VIP Novruz Xonçası 3x) */}
+              <View style={styles.cargoTypeRow}>
+                {REGIONAL_CARGOS.map((cg) => {
+                  const active = selectedCargoType === cg.id;
+                  return (
+                    <Pressable
+                      key={cg.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${cg.name} (${cg.badgeText})`}
+                      onPress={() => setSelectedCargoType(cg.id)}
+                      style={({ pressed }) => [
+                        styles.cargoTypeChip,
+                        active && {
+                          borderColor: cg.accentColor,
+                          backgroundColor: 'rgba(15, 32, 52, 0.96)',
+                          borderWidth: 1.6,
+                        },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.cargoTypeName} numberOfLines={1}>
+                        {cg.emoji} {cg.shortName}
+                      </Text>
+                      <Text
+                        style={[styles.cargoTypeMult, { color: cg.accentColor }]}
+                      >
+                        {cg.badgeText}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-              {/* Dedicated 3-Vehicle Cargo Selector (4 / 8 / 20 qarpız) */}
+              {/* Dedicated 3-Vehicle Cargo Selector (4 / 8 / 20) */}
               <View style={styles.cargoRosterRow}>
                 {QARPIZ_CARGO_ROSTER.map((cargo) => {
                   const isSel = selectedCargoId === cargo.vehicleId;
@@ -449,7 +634,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                     <Pressable
                       key={cargo.vehicleId}
                       accessibilityRole="button"
-                      accessibilityLabel={`${cargo.shortLabel} (${cargo.capacity} qarpız)`}
+                      accessibilityLabel={`${cargo.shortLabel} (${cargo.capacity})`}
                       onPress={() => setSelectedCargoId(cargo.vehicleId)}
                       style={({ pressed }) => [
                         styles.cargoChip,
@@ -469,7 +654,11 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                       </Text>
                       <View style={styles.cargoCapRow}>
                         <Text style={styles.cargoCapText}>
-                          🍉 {cargo.capacity}
+                          {selectedCargoType === 'novruz_xonca'
+                            ? '🌿 1 VIP'
+                            : selectedCargoType === 'pomegranate'
+                              ? `🔴 ${cargo.capacity}`
+                              : `🍉 ${cargo.capacity}`}
                         </Text>
                         {!isUnlocked ? (
                           <Text style={styles.cargoLockTag}>Test</Text>
@@ -519,12 +708,13 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Qarpız Yolu Başla"
+                accessibilityLabel="Yük Yolu Başla"
                 onPress={() =>
                   onStartMission(
                     'mission_watermelon',
                     selectedCargoId,
-                    !selectedCargoUnlocked
+                    !selectedCargoUnlocked,
+                    selectedCargoType
                   )
                 }
                 style={({ pressed }) => [
@@ -539,7 +729,13 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               >
                 <Text style={styles.startBtnText}>
                   {selectedCargoUnlocked
-                    ? '🍉 Yola Çıx ▶'
+                    ? `${
+                        selectedCargoType === 'novruz_xonca'
+                          ? '🌿 Xonça ilə Çıx ▶'
+                          : selectedCargoType === 'pomegranate'
+                            ? '🔴 Nar Yığmağa Çıx ▶'
+                            : '🍉 Yola Çıx ▶'
+                      }`
                     : '🍉 Test Sürüşü ▶'}
                 </Text>
               </Pressable>
@@ -1135,6 +1331,93 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     paddingHorizontal: 3.5,
     paddingVertical: 0.5,
+  },
+  cargoTypeRow: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  cargoTypeChip: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 15, 28, 0.85)',
+    borderColor: 'rgba(148, 163, 184, 0.28)',
+    borderWidth: 1.1,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    alignItems: 'center',
+    gap: 1,
+  },
+  cargoTypeName: {
+    color: '#F8FAFC',
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  cargoTypeMult: {
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  tourChestRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  tourChestChip: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 15, 28, 0.84)',
+    borderColor: 'rgba(148, 163, 184, 0.3)',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 4,
+    alignItems: 'center',
+  },
+  tourChestChipReady: {
+    backgroundColor: 'rgba(180, 83, 9, 0.45)',
+    borderColor: '#FDE047',
+    borderWidth: 1.5,
+  },
+  tourChestChipClaimed: {
+    backgroundColor: 'rgba(20, 83, 45, 0.45)',
+    borderColor: 'rgba(74, 222, 128, 0.65)',
+  },
+  tourChestText: {
+    color: '#CBD5E1',
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  tourStagesList: {
+    gap: 4.5,
+  },
+  tourStageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    backgroundColor: 'rgba(15, 28, 48, 0.9)',
+    borderColor: 'rgba(56, 189, 248, 0.42)',
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  tourStageRowLocked: {
+    backgroundColor: 'rgba(10, 15, 28, 0.65)',
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    opacity: 0.72,
+  },
+  tourStageTitle: {
+    color: '#F8FAFC',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  tourStageTargets: {
+    color: '#94A3B8',
+    fontSize: 9.2,
+    fontWeight: '700',
+  },
+  tourStageStars: {
+    color: '#FDE047',
+    fontSize: 11.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
   },
   pressed: {
     opacity: 0.84,

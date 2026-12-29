@@ -13,6 +13,12 @@ import { StatsModal, getCrashZoneLabel } from './src/components/StatsModal';
 import { PRELOAD_BOOT_ASSETS, UI_ASSETS } from './src/data/assets';
 import { getMapById } from './src/data/maps';
 import {
+  TOUR_MILESTONE_CHESTS,
+  computeEarnedTourStars,
+  getTotalTourStars,
+  getTourStageById,
+} from './src/data/tour';
+import {
   MAX_UPGRADE_LEVEL,
   getDefaultQarpizVehicleId,
   getUpgradeCost,
@@ -24,6 +30,7 @@ import { GarageScreen, type GarageTab } from './src/screens/GarageScreen';
 import { MainMenuScreen } from './src/screens/MainMenuScreen';
 import type {
   AppSettings,
+  CargoType,
   GameOverReason,
   GhostSample,
   LicensePlateId,
@@ -31,6 +38,7 @@ import type {
   MissionId,
   SavedProfile,
   TestDriveConfig,
+  TourStageId,
   UpgradeKey,
   VehicleId,
 } from './src/types/game';
@@ -54,6 +62,10 @@ export default function App() {
   const [activeMissionId, setActiveMissionId] = useState<MissionId | null>(null);
   const [activeMissionVehicleId, setActiveMissionVehicleId] =
     useState<VehicleId | null>(null);
+  const [activeCargoType, setActiveCargoType] =
+    useState<CargoType>('watermelon');
+  const [activeTourStageId, setActiveTourStageId] =
+    useState<TourStageId | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [dailyTasksOpen, setDailyTasksOpen] = useState(false);
@@ -494,6 +506,18 @@ export default function App() {
         crashZoneCounts: nextCrashZoneCounts,
       };
 
+      const nextTourStarsByStage = { ...(cur.tourStarsByStage ?? {}) };
+      if (activeTourStageId) {
+        const stage = getTourStageById(activeTourStageId);
+        if (stage) {
+          const earned = computeEarnedTourStars(stage, finalDistance);
+          const prevSt = nextTourStarsByStage[stage.id] ?? 0;
+          if (earned > prevSt) {
+            nextTourStarsByStage[stage.id] = earned;
+          }
+        }
+      }
+
       const nextProfile: SavedProfile = {
         ...cur,
         totalCoins: cur.totalCoins + awardedCoins,
@@ -506,6 +530,7 @@ export default function App() {
         weddingVictories: nextWeddingVictories,
         ghostReplaysByMap: nextGhostReplaysByMap,
         stats: nextStats,
+        tourStarsByStage: nextTourStarsByStage,
         dailyTasks: {
           ...cur.dailyTasks,
           tasks: updatedTasks,
@@ -522,7 +547,7 @@ export default function App() {
       persistProfile(nextProfile);
       return { nextProfile, isNewRecord };
     },
-    [activeMissionId, persistProfile, testDrive]
+    [activeMissionId, activeTourStageId, persistProfile, testDrive]
   );
 
   const handleCompleteTutorial = useCallback(() => {
@@ -543,6 +568,7 @@ export default function App() {
     setTestDrive(null);
     setActiveMissionId(null);
     setActiveMissionVehicleId(null);
+    setActiveTourStageId(null);
     setScreen('game');
   }, []);
 
@@ -557,6 +583,7 @@ export default function App() {
       }
       setActiveMissionId(null);
       setActiveMissionVehicleId(null);
+      setActiveTourStageId(null);
       setTestDrive(testVehicleId ? { vehicleId: testVehicleId, mapId } : null);
       setScreen('game');
     },
@@ -569,6 +596,7 @@ export default function App() {
     }
     setActiveMissionId(null);
     setActiveMissionVehicleId(null);
+    setActiveTourStageId(null);
     setTestDrive(cfg);
     setScreen('game');
   }, []);
@@ -577,12 +605,14 @@ export default function App() {
     (
       missionId: MissionId,
       overrideVehicleId?: VehicleId,
-      isTestDrive?: boolean
+      isTestDrive?: boolean,
+      cargoType: CargoType = 'watermelon'
     ) => {
       const cur = profileRef.current;
       if (cur.settings.hapticsEnabled && Platform.OS !== 'web') {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       }
+      setActiveTourStageId(null);
       if (missionId === 'mission_watermelon') {
         const cargoVehId = getDefaultQarpizVehicleId(
           overrideVehicleId ?? cur.selectedVehicleId,
@@ -591,6 +621,7 @@ export default function App() {
         const locked =
           Boolean(isTestDrive) || !cur.unlockedVehicles.includes(cargoVehId);
         setActiveMissionVehicleId(cargoVehId);
+        setActiveCargoType(cargoType);
         setTestDrive(
           locked ? { vehicleId: cargoVehId, mapId: cur.selectedMapId } : null
         );
@@ -604,12 +635,53 @@ export default function App() {
     []
   );
 
+  const handleStartTourStage = useCallback((stageId: TourStageId) => {
+    const cur = profileRef.current;
+    const stage = getTourStageById(stageId);
+    if (!stage) return;
+    const totalStars = getTotalTourStars(cur.tourStarsByStage);
+    if (totalStars < stage.unlockStars) return;
+    if (cur.settings.hapticsEnabled && Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
+    setTestDrive(null);
+    setActiveMissionId(null);
+    setActiveMissionVehicleId(null);
+    setActiveTourStageId(stageId);
+    setScreen('game');
+  }, []);
+
+  const handleClaimTourChest = useCallback(
+    (starsRequired: number) => {
+      const cur = profileRef.current;
+      const chest = TOUR_MILESTONE_CHESTS.find(
+        (c) => c.starsRequired === starsRequired
+      );
+      if (!chest) return;
+      const totalStars = getTotalTourStars(cur.tourStarsByStage);
+      if (totalStars < chest.starsRequired) return;
+      if ((cur.claimedTourChests ?? []).includes(chest.starsRequired)) return;
+      persistProfile({
+        ...cur,
+        totalCoins: cur.totalCoins + chest.coins,
+        blackGold: cur.blackGold + chest.blackGold,
+        claimedTourChests: [
+          ...(cur.claimedTourChests ?? []),
+          chest.starsRequired,
+        ],
+      });
+      fireSuccessHaptic();
+    },
+    [fireSuccessHaptic, persistProfile]
+  );
+
   const handleOpenGarage = useCallback(
     (tab: GarageTab = 'vehicles', fromGame: boolean = false) => {
       fireSelectionHaptic();
       setTestDrive(null);
       setActiveMissionId(null);
       setActiveMissionVehicleId(null);
+      setActiveTourStageId(null);
       setGarageOpenedFromGame(fromGame);
       setGarageTab(tab);
       setScreen('garage');
@@ -622,6 +694,7 @@ export default function App() {
     setTestDrive(null);
     setActiveMissionId(null);
     setActiveMissionVehicleId(null);
+    setActiveTourStageId(null);
     setScreen('events');
   }, [fireSelectionHaptic]);
 
@@ -646,6 +719,7 @@ export default function App() {
     setTestDrive(null);
     setActiveMissionId(null);
     setActiveMissionVehicleId(null);
+    setActiveTourStageId(null);
     setScreen('menu');
   }, [fireSelectionHaptic]);
 
@@ -684,6 +758,8 @@ export default function App() {
                 profile={profile}
                 onStartFreeDrive={() => handleOpenGarage('vehicles', false)}
                 onStartMission={handleStartMission}
+                onStartTourStage={handleStartTourStage}
+                onClaimTourChest={handleClaimTourChest}
                 onChangeVehicle={() => handleOpenGarage('vehicles', false)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onReturnHome={handleReturnHome}
@@ -713,6 +789,8 @@ export default function App() {
                 profile={profile}
                 testDrive={testDrive}
                 activeMissionId={activeMissionId}
+                activeCargoType={activeCargoType}
+                activeTourStageId={activeTourStageId}
                 missionVehicleId={activeMissionVehicleId}
                 onCommitRun={handleCommitRun}
                 onSpendBlackGold={handleSpendBlackGold}

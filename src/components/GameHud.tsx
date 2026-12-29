@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { UI_ASSETS } from '../data/assets';
+import { getRegionalCargoDef, getTourStageById } from '../data/tour';
 import type { GameUiState } from '../types/game';
 import { AzLicensePlateBadge } from './AzLicensePlateBadge';
 import { BlackGoldIcon } from './BlackGoldIcon';
@@ -154,6 +155,33 @@ export const GameHud: React.FC<GameHudProps> = ({
       gpsProgress = Math.max(0, Math.min(1, 1 - Math.max(0, delta) / 420));
       gpsTargetLabel = `Karvana: ${Math.round(delta)}m`;
       gpsAccent = delta <= 130 ? '#FDE047' : '#F59E0B';
+    }
+  } else if (uiState.activeTourStageId) {
+    const stage = getTourStageById(uiState.activeTourStageId);
+    const d = uiState.distance;
+    if (stage) {
+      const [s1, s2, s3] = stage.starTargets;
+      if (d < s1) {
+        gpsRemainingMeters = Math.max(0, s1 - d);
+        gpsProgress = Math.max(0, Math.min(1, d / Math.max(1, s1)));
+        gpsTargetLabel = `${gpsRemainingMeters}m → ★ ${s1}m`;
+        gpsAccent = '#38BDF8';
+      } else if (d < s2) {
+        gpsRemainingMeters = Math.max(0, s2 - d);
+        gpsProgress = Math.max(0, Math.min(1, (d - s1) / Math.max(1, s2 - s1)));
+        gpsTargetLabel = `${gpsRemainingMeters}m → ★★ ${s2}m`;
+        gpsAccent = '#FDE047';
+      } else if (d < s3) {
+        gpsRemainingMeters = Math.max(0, s3 - d);
+        gpsProgress = Math.max(0, Math.min(1, (d - s2) / Math.max(1, s3 - s2)));
+        gpsTargetLabel = `${gpsRemainingMeters}m → ★★★ ${s3}m`;
+        gpsAccent = '#F59E0B';
+      } else {
+        gpsRemainingMeters = 0;
+        gpsProgress = 1;
+        gpsTargetLabel = '★★★ TUR TAMAMLANDI!';
+        gpsAccent = '#4ADE80';
+      }
     }
   } else {
     const d = uiState.distance;
@@ -372,36 +400,49 @@ export const GameHud: React.FC<GameHudProps> = ({
             </Text>
           </View>
 
-          {/* Row 4 (Qarpız Yolu only): Cargo Counter (🍉 remaining / capacity) */}
-          {uiState.activeMissionId === 'mission_watermelon' ? (
-            <View
-              pointerEvents="none"
-              accessibilityLabel="Qarpız yükü"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
-            >
-              <Text style={{ fontSize: 15 }}>🍉</Text>
-              <Text
-                style={{
-                  color:
-                    (uiState.missionHud?.melonsLeft ?? 2) === 0
-                      ? '#FCA5A5'
-                      : (uiState.missionHud?.melonsLeft ?? 2) >=
-                          (uiState.missionHud?.melonsMax ?? 8)
-                        ? '#FDE047'
-                        : '#86EFAC',
-                  fontSize: 14.5,
-                  fontWeight: '900',
-                  fontVariant: ['tabular-nums'],
-                  textShadowColor: 'rgba(0,0,0,0.95)',
-                  textShadowOffset: { width: 0, height: 1.5 },
-                  textShadowRadius: 4,
-                }}
+          {/* Row 4 (Regional Cargo mode): Live Cargo Counter (Qarpız / Göyçay Narı / Novruz Xonçası) */}
+          {uiState.activeMissionId === 'mission_watermelon' ? (() => {
+            const cDef = getRegionalCargoDef(
+              uiState.missionHud?.cargoType ?? uiState.activeCargoType
+            );
+            const isXoncaWarned =
+              cDef.id === 'novruz_xonca' && Boolean(uiState.missionHud?.xoncaWarned);
+            const left = uiState.missionHud?.melonsLeft ?? (cDef.id === 'novruz_xonca' ? 1 : 2);
+            const max = uiState.missionHud?.melonsMax ?? (cDef.id === 'novruz_xonca' ? 1 : 8);
+            return (
+              <View
+                pointerEvents="none"
+                accessibilityLabel={cDef.name}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
               >
-                {uiState.missionHud?.melonsLeft ?? 2} /{' '}
-                {uiState.missionHud?.melonsMax ?? 8}
-              </Text>
-            </View>
-          ) : null}
+                <Text style={{ fontSize: 15 }}>
+                  {isXoncaWarned ? '⚠️' : cDef.emoji}
+                </Text>
+                <Text
+                  style={{
+                    color:
+                      left === 0 || isXoncaWarned
+                        ? '#FCA5A5'
+                        : left >= max
+                          ? '#FDE047'
+                          : cDef.accentColor,
+                    fontSize: 14.5,
+                    fontWeight: '900',
+                    fontVariant: ['tabular-nums'],
+                    textShadowColor: 'rgba(0,0,0,0.95)',
+                    textShadowOffset: { width: 0, height: 1.5 },
+                    textShadowRadius: 4,
+                  }}
+                >
+                  {cDef.id === 'novruz_xonca'
+                    ? isXoncaWarned
+                      ? 'Xonça: Diqqət!'
+                      : 'Xonça: Salamat'
+                    : `${left} / ${max}`}
+                </Text>
+              </View>
+            );
+          })() : null}
           </View>
 
           {showWindBadge || (uiState.inMud && !uiState.isGameOver) || (uiState.inSnow && !uiState.isGameOver) ? (
@@ -728,13 +769,16 @@ export const GameHud: React.FC<GameHudProps> = ({
       </View>
 
       {/* Every-500m "Sat, yoxsa davam et?" Bazaar Decision Modal */}
-      {uiState.bazaarCheckpoint && !uiState.isGameOver ? (
+      {uiState.bazaarCheckpoint && !uiState.isGameOver ? (() => {
+        const bp = uiState.bazaarCheckpoint;
+        const cDef = getRegionalCargoDef(bp.cargoType ?? uiState.activeCargoType);
+        return (
         <View style={styles.modalBackdrop}>
           <View
             style={[
               styles.pauseCard,
               {
-                borderColor: '#4ADE80',
+                borderColor: cDef.accentColor,
                 maxWidth: 440,
                 gap: 12,
               },
@@ -744,10 +788,10 @@ export const GameHud: React.FC<GameHudProps> = ({
               <Text
                 style={[
                   styles.pauseTitle,
-                  { color: '#86EFAC', fontSize: 18 },
+                  { color: cDef.accentColor, fontSize: 18 },
                 ]}
               >
-                🍉 KƏND BAZARI — {uiState.bazaarCheckpoint.checkpointDist}m
+                {cDef.emoji} KƏND BAZARI — {bp.checkpointDist}m
               </Text>
               <View
                 style={{
@@ -766,7 +810,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     fontWeight: '900',
                   }}
                 >
-                  {uiState.bazaarCheckpoint.multiplier.toFixed(1)}× QİYMƏT
+                  {bp.multiplier.toFixed(1)}× · {cDef.badgeText}
                 </Text>
               </View>
             </View>
@@ -783,15 +827,17 @@ export const GameHud: React.FC<GameHudProps> = ({
               }}
             >
               <View style={styles.statRow}>
-                <Text style={styles.statRowLabel}>Salamat qarpızlar</Text>
+                <Text style={styles.statRowLabel}>Salamat {cDef.name}</Text>
                 <Text
                   style={[
                     styles.statRowValue,
-                    { color: '#86EFAC', fontSize: 14 },
+                    { color: cDef.accentColor, fontSize: 14 },
                   ]}
                 >
-                  🍉 {uiState.bazaarCheckpoint.melonsIntact}/
-                  {uiState.bazaarCheckpoint.melonsMax}
+                  {cDef.emoji}{' '}
+                  {cDef.id === 'novruz_xonca'
+                    ? 'Salamat VIP Xonça'
+                    : `${bp.melonsIntact}/${bp.melonsMax}`}
                 </Text>
               </View>
               <View style={styles.statRow}>
@@ -907,7 +953,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             </View>
           </View>
         </View>
-      ) : null}
+        );
+      })() : null}
 
       {/* Pause Modal (FASILƏ) holding Səs, Statistika, Ayarlar, Davam et, Yenidən, Təkmilləşdir, Ana Menyu */}
       {isPaused && !uiState.isGameOver && !uiState.bazaarCheckpoint ? (
