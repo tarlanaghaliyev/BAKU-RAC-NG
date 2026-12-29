@@ -1,6 +1,6 @@
 extends Node2D
 
-## Auto-rigged "Klassik 07" HCR2-style 2D Physics Vehicle (Godot 4.2+).
+## Auto-rigged "Klassik 07" HCR2-style 2D Physics Vehicle (Godot 4.6).
 ## Reads res://assets/car_07/car_07_rig.json and loads all 6 Blender-rendered
 ## RGBA PNG parts automatically at _ready() with zero manual editor wiring.
 
@@ -12,14 +12,13 @@ const RIG_JSON_PATH := "res://assets/car_07/car_07_rig.json"
 const SPRITE_SCALE := 0.45 # 200 px/m (Blender) * 0.45 = 90 px/m (Godot)
 const PIXELS_PER_METER := 90.0
 
-@export var drive_torque: float = 28500.0
-@export var front_assist_torque: float = 7500.0
-@export var max_wheel_omega: float = 29.0
-@export var brake_torque: float = 24000.0
-@export var air_pitch_torque: float = 17500.0
-@export var wheelie_torque: float = 5200.0
-@export var spring_stiffness: float = 64.0
-@export var spring_damping: float = 4.8
+@export var drive_torque: float = 285000.0
+@export var front_assist_torque: float = 125000.0
+@export var max_wheel_omega: float = 34.0
+@export var brake_torque: float = 240000.0
+@export var air_pitch_torque: float = 460000.0
+@export var wheelie_torque: float = 65000.0
+@export var wheel_joint_softness: float = 0.28
 
 var chassis_body: RigidBody2D
 var rear_wheel: RigidBody2D
@@ -98,31 +97,35 @@ func _assemble_vehicle() -> void:
 	var torso_pos: Vector2 = _anchor_offset("driver_torso_anchor", Vector2(-18.0, -12.6))
 	_head_pivot_local = _anchor_offset("driver_head_pivot", Vector2(-18.0, -32.4))
 
-	# 1. Chassis RigidBody2D (Layer 2: Chassis, Mask 1: Terrain)
+	# 1. Chassis RigidBody2D (Layer 2: Chassis, Mask 1: Terrain ONLY — never collides with wheels)
 	chassis_body = RigidBody2D.new()
 	chassis_body.name = "ChassisBody"
-	chassis_body.mass = 11.5
+	chassis_body.position = Vector2.ZERO
+	chassis_body.mass = 10.5
 	chassis_body.center_of_mass_mode = RigidBody2D.CENTER_OF_MASS_MODE_CUSTOM
-	chassis_body.center_of_mass = Vector2(4.0, 22.0) # Low CoM for planted HCR2 feel
-	chassis_body.linear_damp = 0.08
-	chassis_body.angular_damp = 0.55
+	chassis_body.center_of_mass = Vector2(4.0, 20.0) # Low CoM for planted HCR2 feel
+	chassis_body.linear_damp = 0.06
+	chassis_body.angular_damp = 0.48
 	chassis_body.collision_layer = 2
 	chassis_body.collision_mask = 1
 	chassis_body.contact_monitor = true
 	chassis_body.max_contacts_reported = 4
 	add_child(chassis_body)
 
-	# Chassis CollisionPolygon2D (matches lower hull + cabin silhouette)
+	# Chassis CollisionPolygon2D — bottom stays cleanly above wheel bottoms (wheel bottom ~79.2 px)
+	# with beveled bumper corners so the hull never scrapes flat ground or catches on slopes.
 	var col_poly := CollisionPolygon2D.new()
 	col_poly.polygon = PackedVector2Array([
-		Vector2(-182, 42),
-		Vector2(182, 42),
-		Vector2(184, 2),
+		Vector2(-150, 38),
+		Vector2(150, 38),
+		Vector2(178, 28),
+		Vector2(182, 2),
 		Vector2(74, -4),
 		Vector2(50, -56),
 		Vector2(-94, -56),
 		Vector2(-118, -4),
-		Vector2(-184, 2),
+		Vector2(-182, 2),
+		Vector2(-178, 28),
 	])
 	chassis_body.add_child(col_poly)
 
@@ -164,7 +167,7 @@ func _assemble_vehicle() -> void:
 		melon.z_index = 3
 		chassis_body.add_child(melon)
 
-	# 2. Physics-Bobbing Driver Head (PinJoint2D + restoring spring torque)
+	# 2. Physics-Bobbing Driver Head (added to SceneTree BEFORE creating its PinJoint2D)
 	driver_head_body = RigidBody2D.new()
 	driver_head_body.name = "DriverHeadBody"
 	driver_head_body.position = _head_pivot_local
@@ -191,12 +194,14 @@ func _assemble_vehicle() -> void:
 	var head_pin := PinJoint2D.new()
 	head_pin.name = "DriverHeadPin"
 	head_pin.position = _head_pivot_local
-	head_pin.node_a = head_pin.get_path_to(chassis_body)
-	head_pin.node_b = head_pin.get_path_to(driver_head_body)
-	head_pin.softness = 0.15
+	head_pin.softness = 0.12
+	head_pin.disable_collision = true
 	add_child(head_pin)
+	head_pin.node_a = chassis_body.get_path()
+	head_pin.node_b = driver_head_body.get_path()
 
-	# 3. Rear & Front Wheels (Layer 4: Wheels, Mask 1: Terrain)
+	# 3. Rear & Front Wheels (Layer 4: Wheels, Mask 1: Terrain ONLY — never collides with chassis)
+	# Both wheels are added to the SceneTree and positioned FIRST, then joints are attached.
 	var wheel_tex := _load_texture(_sprite_path("wheel", "res://assets/car_07/wheel.png"))
 	rear_wheel = _create_wheel("RearWheel", rear_pos, wheel_radius, wheel_tex)
 	front_wheel = _create_wheel("FrontWheel", front_pos, wheel_radius, wheel_tex)
@@ -209,17 +214,17 @@ func _create_wheel(wheel_name: String, local_pos: Vector2, radius: float, tex: T
 	var wheel := RigidBody2D.new()
 	wheel.name = wheel_name
 	wheel.position = local_pos
-	wheel.mass = 2.1
-	wheel.linear_damp = 0.04
-	wheel.angular_damp = 0.35
+	wheel.mass = 2.0
+	wheel.linear_damp = 0.03
+	wheel.angular_damp = 0.30
 	wheel.collision_layer = 4
 	wheel.collision_mask = 1
 	wheel.contact_monitor = true
 	wheel.max_contacts_reported = 2
 
 	var phys_mat := PhysicsMaterial.new()
-	phys_mat.friction = 1.15
-	phys_mat.bounce = 0.04
+	phys_mat.friction = 1.4
+	phys_mat.bounce = 0.05
 	wheel.physics_material_override = phys_mat
 	add_child(wheel)
 
@@ -238,27 +243,16 @@ func _create_wheel(wheel_name: String, local_pos: Vector2, radius: float, tex: T
 
 
 func _attach_suspension(prefix: String, wheel_pos: Vector2, wheel_body: RigidBody2D) -> void:
-	# GrooveJoint2D constrains wheel travel along chassis suspension axis
-	var groove := GrooveJoint2D.new()
-	groove.name = "%sGroove" % prefix
-	groove.position = wheel_pos + Vector2(0.0, -10.0)
-	groove.length = 24.0
-	groove.initial_offset = 10.0
-	groove.node_a = groove.get_path_to(chassis_body)
-	groove.node_b = groove.get_path_to(wheel_body)
-	add_child(groove)
-
-	# DampedSpringJoint2D provides coil-spring + shock absorber
-	var spring := DampedSpringJoint2D.new()
-	spring.name = "%sSpring" % prefix
-	spring.position = wheel_pos + Vector2(0.0, -28.0)
-	spring.length = 28.0
-	spring.rest_length = 28.0
-	spring.stiffness = spring_stiffness
-	spring.damping = spring_damping
-	spring.node_a = spring.get_path_to(chassis_body)
-	spring.node_b = spring.get_path_to(wheel_body)
-	add_child(spring)
+	# Rock-solid HCR2 PinJoint2D with tuned softness: acts as an unbreakable rubber-spring
+	# suspension centered on each wheel axle so wheels NEVER detach or drift away.
+	var pin := PinJoint2D.new()
+	pin.name = "%sWheelPin" % prefix
+	pin.position = wheel_pos
+	pin.softness = wheel_joint_softness
+	pin.disable_collision = true
+	add_child(pin)
+	pin.node_a = chassis_body.get_path()
+	pin.node_b = wheel_body.get_path()
 
 
 func set_touch_gas(active: bool) -> void:
@@ -373,7 +367,7 @@ func _physics_process(delta: float) -> void:
 		# Restoring neck spring for physics-bobbing driver head
 		if driver_head_body != null:
 			var angle_diff := wrapf(chassis_body.rotation - driver_head_body.rotation, -PI, PI)
-			driver_head_body.apply_torque(angle_diff * 460.0 - driver_head_body.angular_velocity * 14.0)
+			driver_head_body.apply_torque(angle_diff * 460.0 - driver_head_body.angular_velocity * 24.0)
 
 		# Track distance (m)
 		var dist_m := int(maxf(0.0, (chassis_body.global_position.x - _start_x) / PIXELS_PER_METER))
