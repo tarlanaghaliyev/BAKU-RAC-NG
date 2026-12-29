@@ -218,11 +218,24 @@ export type WindPhase = 'CALM' | 'WARNING' | 'GUST';
 export interface MissionHudTelemetry {
   missionId: MissionId;
   melonsLeft?: number;
+  melonsMax?: number;
   targetDistance?: number;
+  bazaarMultiplier?: number;
   convoyDistance?: number;
   timeRemaining?: number;
   holdProgress?: number;
   inConvoyZone?: boolean;
+}
+
+export interface BazaarCheckpointPayload {
+  checkpointDist: number;
+  nextCheckpointDist: number;
+  melonsIntact: number;
+  melonsMax: number;
+  multiplier: number;
+  payoutCoins: number;
+  payoutBlackGold: number;
+  fullRewardActive: boolean;
 }
 
 export interface HudTelemetry {
@@ -263,6 +276,7 @@ export interface GameOverPayload {
   missionSubtitle?: string;
   missionBonusCoins?: number;
   missionBonusBlackGold?: number;
+  deliveredMelons?: number;
 }
 
 export type PickupPayload =
@@ -321,6 +335,7 @@ export type WebViewToRNMessage =
   | { type: 'STUNT'; payload: StuntPayload }
   | { type: 'RADAR'; payload: RadarPayload }
   | { type: 'MILESTONE'; payload: MilestonePayload }
+  | { type: 'BAZAAR_CHECKPOINT'; payload: BazaarCheckpointPayload }
   | { type: 'GAME_OVER'; payload: GameOverPayload }
   | { type: 'KEY_ACTION'; payload: { action: 'RESTART' | 'PAUSE_TOGGLE' } };
 
@@ -369,6 +384,8 @@ export interface SavedProfile {
   completedMissions: MissionId[];
   dailyMissionRewardDate: string | null;
   dailyMissionCompletions: number;
+  watermelonTotalDelivered: number;
+  watermelonBestDelivered: number;
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;
@@ -388,6 +405,7 @@ export interface GameUiState {
   isTestDrive: boolean;
   activeMissionId: MissionId | null;
   missionHud?: MissionHudTelemetry;
+  bazaarCheckpoint: BazaarCheckpointPayload | null;
   missionTitle?: string;
   missionSubtitle?: string;
   isGameOver: boolean;

@@ -395,7 +395,8 @@ export default function App() {
       finalRunCoins: number,
       finalRunBlackGold: number = 0,
       isTestDriveRun: boolean = false,
-      completedMissionId?: MissionId
+      completedMissionId?: MissionId,
+      deliveredMelons: number = 0
     ): { nextProfile: SavedProfile; isNewRecord: boolean } => {
       const cur = profileRef.current;
       const effectiveMapId = isTestDriveRun && testDrive?.mapId ? testDrive.mapId : cur.selectedMapId;
@@ -440,6 +441,14 @@ export default function App() {
         ? prevDailyMissionCount + 1
         : prevDailyMissionCount;
 
+      const cleanMelons = Math.max(0, Math.floor(deliveredMelons || 0));
+      const nextWatermelonTotal =
+        cur.watermelonTotalDelivered + cleanMelons;
+      const nextWatermelonBest = Math.max(
+        cur.watermelonBestDelivered,
+        cleanMelons
+      );
+
       const nextProfile: SavedProfile = {
         ...cur,
         totalCoins: cur.totalCoins + awardedCoins,
@@ -447,6 +456,8 @@ export default function App() {
         completedMissions: nextCompletedMissions,
         dailyMissionRewardDate: nextDailyMissionDate,
         dailyMissionCompletions: nextDailyMissionCount,
+        watermelonTotalDelivered: nextWatermelonTotal,
+        watermelonBestDelivered: nextWatermelonBest,
         dailyTasks: {
           ...cur.dailyTasks,
           tasks: updatedTasks,
@@ -583,6 +594,7 @@ export default function App() {
             {screen === 'events' ? (
               <EventsScreen
                 profile={profile}
+                onStartFreeDrive={() => handleOpenGarage('vehicles', false)}
                 onStartMission={handleStartMission}
                 onChangeVehicle={() => handleOpenGarage('vehicles', false)}
                 onOpenSettings={() => setSettingsOpen(true)}

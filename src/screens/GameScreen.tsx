@@ -32,7 +32,8 @@ interface GameScreenProps {
     finalRunCoins: number,
     finalRunBlackGold?: number,
     isTestDrive?: boolean,
-    completedMissionId?: MissionId
+    completedMissionId?: MissionId,
+    deliveredMelons?: number
   ) => { nextProfile: SavedProfile; isNewRecord: boolean };
   onSpendBlackGold: (amount: number) => boolean;
   onRecordDailyProgress: (kind: 'flips' | 'radars', delta: number) => void;
@@ -104,9 +105,16 @@ function createInitialUiState(
     isReady: false,
     isTestDrive: Boolean(testDrive),
     activeMissionId,
+    bazaarCheckpoint: null,
     missionHud:
       activeMissionId === 'mission_watermelon'
-        ? { missionId: 'mission_watermelon', melonsLeft: 3, targetDistance: 500 }
+        ? {
+            missionId: 'mission_watermelon',
+            melonsLeft: 10,
+            melonsMax: 10,
+            targetDistance: 500,
+            bazaarMultiplier: 1.0,
+          }
         : activeMissionId === 'mission_wedding'
           ? {
               missionId: 'mission_wedding',
@@ -340,7 +348,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   const bankCurrentRunIfNeeded = useCallback(
     (
-      completedMissionId?: MissionId
+      completedMissionId?: MissionId,
+      deliveredMelons: number = 0
     ): {
       nextProfile: SavedProfile;
       isNewRecord: boolean;
@@ -361,6 +370,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         deltaCoins > 0 ||
         deltaBG > 0 ||
         Boolean(completedMissionId) ||
+        deliveredMelons > 0 ||
         (!isTD && !activeMissionRef.current && distance > prevBest)
       ) {
         runCommittedRef.current = true;
@@ -371,7 +381,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           deltaCoins,
           deltaBG,
           isTD,
-          completedMissionId
+          completedMissionId,
+          deliveredMelons
         );
         profileRef.current = result.nextProfile;
         return result;
@@ -446,11 +457,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       ...prev,
       isGameOver: false,
       gameOverReason: null,
+      bazaarCheckpoint: null,
       missionTitle: undefined,
       missionSubtitle: undefined,
       missionHud:
         activeMis === 'mission_watermelon'
-          ? { missionId: 'mission_watermelon', melonsLeft: 3, targetDistance: 500 }
+          ? {
+              missionId: 'mission_watermelon',
+              melonsLeft: 10,
+              melonsMax: 10,
+              targetDistance: 500,
+              bazaarMultiplier: 1.0,
+            }
           : activeMis === 'mission_wedding'
             ? {
                 missionId: 'mission_wedding',
@@ -785,6 +803,24 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         return;
       }
 
+      if (parsed.type === 'BAZAAR_CHECKPOINT') {
+        controlsRef.current = { throttle: 0, brake: 0 };
+        setBrakeActive(false);
+        setThrottleActive(false);
+        setNitroPressed(false);
+        if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+          Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success
+          ).catch(() => {});
+        }
+        setUiState((prev) =>
+          prev.isGameOver
+            ? prev
+            : { ...prev, bazaarCheckpoint: parsed.payload }
+        );
+        return;
+      }
+
       if (parsed.type === 'GAME_OVER') {
         const {
           reason,
@@ -797,6 +833,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           missionId,
           missionTitle,
           missionSubtitle,
+          deliveredMelons,
         } = parsed.payload;
         const bestRunDist = Math.max(distance, maxDistance);
         const finalRunBG = runBlackGold ?? latestRunMetricsRef.current.runBlackGold;
@@ -811,7 +848,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           reason === 'MISSION_COMPLETE'
             ? (missionId ?? activeMissionRef.current ?? undefined)
             : undefined;
-        const committed = bankCurrentRunIfNeeded(completedMissionId);
+        const committed = bankCurrentRunIfNeeded(
+          completedMissionId,
+          deliveredMelons ?? 0
+        );
         const nextProfile = committed.nextProfile;
         const isNewRecord = committed.isNewRecord;
 
@@ -829,6 +869,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         setUiState((prev) => ({
           ...prev,
           isGameOver: true,
+          bazaarCheckpoint: null,
           gameOverReason: reason,
           missionTitle: missionTitle ?? prev.missionTitle,
           missionSubtitle: missionSubtitle ?? prev.missionSubtitle,
@@ -1062,6 +1103,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     outputRange: [0.72, 0.12],
   });
 
+  const handleBazaarSell = useCallback(() => {
+    setUiState((prev) => ({ ...prev, bazaarCheckpoint: null }));
+    postToEngine(
+      { type: 'BAZAAR_SELL' },
+      'window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.sellAtBazaar();true;'
+    );
+  }, [postToEngine]);
+
+  const handleBazaarContinue = useCallback(() => {
+    setUiState((prev) => ({ ...prev, bazaarCheckpoint: null }));
+    postToEngine(
+      { type: 'BAZAAR_CONTINUE' },
+      'window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.continueFromBazaar();true;'
+    );
+    if (Platform.OS === 'web') {
+      iframeRef.current?.focus?.();
+    }
+  }, [postToEngine]);
+
   return (
     <View style={[styles.container, WEB_NO_SELECT_STYLE as object]}>
       {Platform.OS === 'web' ? (
@@ -1106,7 +1166,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       )}
 
       {/* Compact Corner Metal Pedals + Optional Manual Çay Nitro Button */}
-      {!uiState.isGameOver && !isPaused ? (
+      {!uiState.isGameOver && !isPaused && !uiState.bazaarCheckpoint ? (
         <View
           pointerEvents="box-none"
           {...webContextMenuGuard}
@@ -1254,6 +1314,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         onCameraShutter={handleCameraShutter}
         onToggleFullscreen={handleToggleFullscreen}
         onRevive={handleRevive}
+        onBazaarSell={handleBazaarSell}
+        onBazaarContinue={handleBazaarContinue}
         onRestart={handleRestart}
         onOpenGarage={handleOpenGaragePress}
         onOpenSettings={onOpenSettings}

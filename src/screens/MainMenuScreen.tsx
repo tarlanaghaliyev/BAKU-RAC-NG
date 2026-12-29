@@ -277,7 +277,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
             >
               <Text style={styles.eventsButtonText}>ETKİNLİKLƏR</Text>
               <Text style={styles.secondaryHintText}>
-                🍉 Qarpız Daşıma · 🎊 Toy Karvanı
+                🍉 Qarpız Yolu · 🎊 Toy Karvanı
               </Text>
             </Pressable>
           </View>

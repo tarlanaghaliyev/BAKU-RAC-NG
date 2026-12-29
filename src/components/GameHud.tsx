@@ -25,6 +25,8 @@ interface GameHudProps {
   onCameraShutter: () => void;
   onToggleFullscreen?: () => void;
   onRevive: () => void;
+  onBazaarSell: () => void;
+  onBazaarContinue: () => void;
   onRestart: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
@@ -51,6 +53,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onCameraShutter,
   onToggleFullscreen,
   onRevive,
+  onBazaarSell,
+  onBazaarContinue,
   onRestart,
   onOpenGarage,
   onOpenSettings,
@@ -123,10 +127,14 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   if (uiState.activeMissionId === 'mission_watermelon') {
     const targetDist = uiState.missionHud?.targetDistance ?? 500;
-    const melonsLeft = uiState.missionHud?.melonsLeft ?? 3;
+    const prevBazaar = Math.max(0, targetDist - 500);
+    const mult = uiState.missionHud?.bazaarMultiplier ?? 1.0;
     gpsRemainingMeters = Math.max(0, targetDist - uiState.distance);
-    gpsProgress = Math.max(0, Math.min(1, uiState.distance / Math.max(1, targetDist)));
-    gpsTargetLabel = `🍉 ${melonsLeft}/3 · ${gpsRemainingMeters}m → Bazar`;
+    gpsProgress = Math.max(
+      0,
+      Math.min(1, (uiState.distance - prevBazaar) / 500)
+    );
+    gpsTargetLabel = `Bazar: ${targetDist}m (${mult.toFixed(1)}×) · ${gpsRemainingMeters}m`;
     gpsAccent = '#4ADE80';
   } else if (uiState.activeMissionId === 'mission_wedding') {
     const delta = uiState.missionHud?.convoyDistance ?? 120;
@@ -347,6 +355,34 @@ export const GameHud: React.FC<GameHudProps> = ({
               {uiState.totalBlackGold + uiState.runBlackGold}
             </Text>
           </View>
+
+          {/* Row 4 (Qarpız Yolu only): Frameless Cargo Counter (🍉 remaining/10) */}
+          {uiState.activeMissionId === 'mission_watermelon' ? (
+            <View
+              pointerEvents="none"
+              accessibilityLabel="Qarpız yükü"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            >
+              <Text style={{ fontSize: 15 }}>🍉</Text>
+              <Text
+                style={{
+                  color:
+                    (uiState.missionHud?.melonsLeft ?? 10) <= 3
+                      ? '#FCA5A5'
+                      : '#86EFAC',
+                  fontSize: 14.5,
+                  fontWeight: '900',
+                  fontVariant: ['tabular-nums'],
+                  textShadowColor: 'rgba(0,0,0,0.95)',
+                  textShadowOffset: { width: 0, height: 1.5 },
+                  textShadowRadius: 4,
+                }}
+              >
+                {uiState.missionHud?.melonsLeft ?? 10}/
+                {uiState.missionHud?.melonsMax ?? 10}
+              </Text>
+            </View>
+          ) : null}
 
           {showWindBadge || (uiState.inMud && !uiState.isGameOver) || (uiState.inSnow && !uiState.isGameOver) ? (
             <View pointerEvents="none" style={styles.leftWeatherRow}>
@@ -644,8 +680,190 @@ export const GameHud: React.FC<GameHudProps> = ({
         </View>
       </View>
 
-      {/* Pause Modal (FASILƏ) holding Səs, Foto çək, Ayarlar, Davam et, Yenidən, Qaraj, Ana Menyu */}
-      {isPaused && !uiState.isGameOver ? (
+      {/* Every-500m "Sat, yoxsa davam et?" Bazaar Decision Modal */}
+      {uiState.bazaarCheckpoint && !uiState.isGameOver ? (
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.pauseCard,
+              {
+                borderColor: '#4ADE80',
+                maxWidth: 440,
+                gap: 12,
+              },
+            ]}
+          >
+            <View style={styles.pauseHeaderRow}>
+              <Text
+                style={[
+                  styles.pauseTitle,
+                  { color: '#86EFAC', fontSize: 18 },
+                ]}
+              >
+                🍉 KƏND BAZARI — {uiState.bazaarCheckpoint.checkpointDist}m
+              </Text>
+              <View
+                style={{
+                  backgroundColor: 'rgba(250, 204, 21, 0.2)',
+                  borderColor: 'rgba(250, 204, 21, 0.72)',
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                }}
+              >
+                <Text
+                  style={{
+                    color: '#FEF08A',
+                    fontSize: 12,
+                    fontWeight: '900',
+                  }}
+                >
+                  {uiState.bazaarCheckpoint.multiplier.toFixed(1)}× QİYMƏT
+                </Text>
+              </View>
+            </View>
+
+            <View
+              style={{
+                backgroundColor: 'rgba(10, 15, 28, 0.84)',
+                borderColor: 'rgba(148, 163, 184, 0.25)',
+                borderWidth: 1,
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                gap: 6,
+              }}
+            >
+              <View style={styles.statRow}>
+                <Text style={styles.statRowLabel}>Salamat qarpızlar</Text>
+                <Text
+                  style={[
+                    styles.statRowValue,
+                    { color: '#86EFAC', fontSize: 14 },
+                  ]}
+                >
+                  🍉 {uiState.bazaarCheckpoint.melonsIntact}/
+                  {uiState.bazaarCheckpoint.melonsMax}
+                </Text>
+              </View>
+              <View style={styles.statRow}>
+                <Text style={styles.statRowLabel}>Bazar ödənişi</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[styles.statRowGold, { fontSize: 15 }]}>
+                    +{uiState.bazaarCheckpoint.payoutCoins} 🪙
+                  </Text>
+                  {uiState.bazaarCheckpoint.payoutBlackGold > 0 ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 3,
+                        backgroundColor: 'rgba(14, 17, 23, 0.92)',
+                        borderColor: 'rgba(245, 158, 11, 0.6)',
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                      }}
+                    >
+                      <BlackGoldIcon size={13} />
+                      <Text
+                        style={{
+                          color: '#FEF08A',
+                          fontSize: 12,
+                          fontWeight: '900',
+                        }}
+                      >
+                        +{uiState.bazaarCheckpoint.payoutBlackGold}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+              {!uiState.bazaarCheckpoint.fullRewardActive ? (
+                <Text
+                  style={{
+                    color: '#FDE68A',
+                    fontSize: 10,
+                    fontWeight: '700',
+                  }}
+                >
+                  ⏳ Gündəlik tam mükafat limiti dolub — 35% qəpik ödənişi aktivdir.
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={{ gap: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="İndi Sat"
+                onPress={onBazaarSell}
+                style={({ pressed }) => [
+                  styles.pauseResumeBtn,
+                  {
+                    backgroundColor: '#16A34A',
+                    borderColor: '#86EFAC',
+                    borderWidth: 1.5,
+                    paddingVertical: 12,
+                  },
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={[styles.pauseResumeText, { fontSize: 15 }]}>
+                  💰 İNDİ SAT (+{uiState.bazaarCheckpoint.payoutCoins}
+                  {uiState.bazaarCheckpoint.payoutBlackGold > 0
+                    ? ` · +${uiState.bazaarCheckpoint.payoutBlackGold} 🛢️`
+                    : ''}
+                  )
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Davam Et"
+                onPress={onBazaarContinue}
+                style={({ pressed }) => [
+                  {
+                    backgroundColor: 'rgba(180, 83, 9, 0.92)',
+                    borderColor: '#FDE047',
+                    borderWidth: 1.5,
+                    borderRadius: 11,
+                    paddingVertical: 10,
+                    paddingHorizontal: 14,
+                    alignItems: 'center',
+                    gap: 2,
+                  },
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text
+                  style={{
+                    color: '#FFFBEB',
+                    fontSize: 14,
+                    fontWeight: '900',
+                  }}
+                >
+                  🔥 DAVAM ET (Növbəti Bazar:{' '}
+                  {uiState.bazaarCheckpoint.nextCheckpointDist}m)
+                </Text>
+                <Text
+                  style={{
+                    color: '#FEF08A',
+                    fontSize: 10.5,
+                    fontWeight: '800',
+                  }}
+                >
+                  +35% Benzin · +2 🍉 əlavə · daha yüksək qiymət!
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Pause Modal (FASILƏ) holding Səs, Foto çək, Ayarlar, Davam et, Yenidən, Təkmilləşdir, Ana Menyu */}
+      {isPaused && !uiState.isGameOver && !uiState.bazaarCheckpoint ? (
         <View style={styles.modalBackdrop}>
           <View style={styles.pauseCard}>
             <View style={styles.pauseHeaderRow}>
