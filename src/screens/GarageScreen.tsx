@@ -220,6 +220,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const audioWebViewRef = useRef<WebView<object>>(null);
+  const vehiclesScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const mapsScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const vehiclesScrollXRef = useRef(0);
+  const mapsScrollXRef = useRef(0);
   const [activeTab, setActiveTab] = useState<GarageTab>(initialTab);
   const [unlockTarget, setUnlockTarget] = useState<UnlockTarget | null>(null);
   const [plateModalOpen, setPlateModalOpen] = useState(false);
@@ -227,6 +231,105 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  const scrollCarouselBy = (tab: 'vehicles' | 'maps', deltaPx: number) => {
+    const ref = tab === 'vehicles' ? vehiclesScrollRef : mapsScrollRef;
+    const xRef = tab === 'vehicles' ? vehiclesScrollXRef : mapsScrollXRef;
+    const nextX = Math.max(0, xRef.current + deltaPx);
+    xRef.current = nextX;
+    ref.current?.scrollTo({ x: nextX, animated: true });
+  };
+
+  // Desktop / Web navigation: ArrowLeft/ArrowRight keyboard scroll, vertical wheel -> horizontal scroll, and mouse click-drag
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (activeTab !== 'vehicles' && activeTab !== 'maps') return;
+
+    const tab = activeTab;
+    const ref = tab === 'vehicles' ? vehiclesScrollRef : mapsScrollRef;
+    const xRef = tab === 'vehicles' ? vehiclesScrollXRef : mapsScrollXRef;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (unlockTarget !== null || plateModalOpen) return;
+      if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        scrollCarouselBy(tab, 508);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        scrollCarouselBy(tab, -508);
+      }
+    };
+
+    const rawNode = (
+      ref.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null
+    )?.getScrollableNode?.();
+
+    let isDragging = false;
+    let startPageX = 0;
+    let startScrollLeft = 0;
+    let didDrag = false;
+
+    const onWheel = (e: WheelEvent) => {
+      if (!rawNode) return;
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (delta !== 0) {
+        e.preventDefault();
+        rawNode.scrollLeft += delta * 1.15;
+        xRef.current = rawNode.scrollLeft;
+      }
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (!rawNode || e.button !== 0) return;
+      isDragging = true;
+      didDrag = false;
+      startPageX = e.pageX;
+      startScrollLeft = rawNode.scrollLeft;
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isDragging || !rawNode) return;
+      const dx = e.pageX - startPageX;
+      if (Math.abs(dx) > 6) didDrag = true;
+      if (didDrag) {
+        e.preventDefault();
+        rawNode.scrollLeft = startScrollLeft - dx;
+        xRef.current = rawNode.scrollLeft;
+      }
+    };
+
+    const onMouseUp = () => {
+      isDragging = false;
+    };
+
+    const onClickCapture = (e: MouseEvent) => {
+      if (didDrag) {
+        e.preventDefault();
+        e.stopPropagation();
+        didDrag = false;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    if (rawNode) {
+      rawNode.addEventListener('wheel', onWheel, { passive: false });
+      rawNode.addEventListener('mousedown', onMouseDown);
+      rawNode.addEventListener('click', onClickCapture, true);
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    }
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (rawNode) {
+        rawNode.removeEventListener('wheel', onWheel);
+        rawNode.removeEventListener('mousedown', onMouseDown);
+        rawNode.removeEventListener('click', onClickCapture, true);
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+      }
+    };
+  }, [activeTab, unlockTarget, plateModalOpen]);
 
   const playEngineRev = (vehicleId: VehicleId) => {
     if (!profile.settings.soundEnabled) return;
@@ -561,116 +664,149 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {/* VEHICLES TAB: Horizontal Swipeable Carousel for all 17 Vehicles */}
         {activeTab === 'vehicles' ? (
           <View style={styles.carouselWrapper}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              decelerationRate="fast"
-              snapToInterval={254}
-              snapToAlignment="start"
-              contentContainerStyle={styles.carouselContent}
-            >
-              {VEHICLES.map((veh) => {
-                const unlocked = profile.unlockedVehicles.includes(veh.id);
-                const selected = profile.selectedVehicleId === veh.id;
+            <View style={styles.carouselTrackBox}>
+              <ScrollView
+                ref={vehiclesScrollRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                decelerationRate="fast"
+                snapToInterval={254}
+                snapToAlignment="start"
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  vehiclesScrollXRef.current = e.nativeEvent.contentOffset.x;
+                }}
+                contentContainerStyle={styles.carouselContent}
+              >
+                {VEHICLES.map((veh) => {
+                  const unlocked = profile.unlockedVehicles.includes(veh.id);
+                  const selected = profile.selectedVehicleId === veh.id;
 
-                return (
-                  <Pressable
-                    key={veh.id}
-                    onPress={() => handleVehicleAction(veh)}
-                    style={[
-                      styles.carouselCard,
-                      selected && styles.carouselCardSelected,
-                    ]}
-                  >
-                    {/* Full Car Name (NO truncation) + Drivetrain Pill */}
-                    <View style={styles.carouselTopRow}>
-                      <Text style={styles.carouselTitle}>{veh.name}</Text>
+                  return (
+                    <Pressable
+                      key={veh.id}
+                      onPress={() => handleVehicleAction(veh)}
+                      style={[
+                        styles.carouselCard,
+                        selected && styles.carouselCardSelected,
+                      ]}
+                    >
+                      {/* Full Car Name (NO truncation) + Drivetrain Pill */}
+                      <View style={styles.carouselTopRow}>
+                        <Text style={styles.carouselTitle}>{veh.name}</Text>
+                        <View
+                          style={[
+                            styles.pillTag,
+                            { borderColor: veh.accentColor },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.pillTagText,
+                              { color: veh.accentColor },
+                            ]}
+                          >
+                            {veh.drivetrainLabel}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Passive Bonus Badge */}
+                      <View style={styles.passiveChip}>
+                        <Text style={styles.passiveChipText}>
+                          ★ {veh.passiveBonus.label}
+                        </Text>
+                      </View>
+
+                      {/* Vehicle Sprite Preview + ui_lock_badge if locked */}
+                      <View style={styles.carouselVisualBox}>
+                        <VehicleCompositePreview
+                          vehicleId={veh.id}
+                          width={162}
+                          showDriver={false}
+                          dimmed={!unlocked}
+                        />
+                        {!unlocked ? (
+                          <Image
+                            source={UI_ASSETS.lockBadge}
+                            fadeDuration={0}
+                            resizeMode="contain"
+                            style={styles.lockOverlayIcon}
+                          />
+                        ) : null}
+                      </View>
+
+                      {/* Stat Bars */}
+                      <View style={styles.statBarsContainer}>
+                        <StatMiniBar
+                          label="Sürət"
+                          value={veh.ratings.speed}
+                          color="#58A6FF"
+                        />
+                        <StatMiniBar
+                          label="Dartı"
+                          value={veh.ratings.torque}
+                          color="#F7B731"
+                        />
+                        <StatMiniBar
+                          label="Sabitlik"
+                          value={veh.ratings.stability}
+                          color="#56D364"
+                        />
+                      </View>
+
+                      {/* Action CTA */}
                       <View
                         style={[
-                          styles.pillTag,
-                          { borderColor: veh.accentColor },
+                          styles.actionBtn,
+                          selected && styles.actionBtnSelected,
+                          !unlocked && styles.actionBtnUnlock,
                         ]}
                       >
                         <Text
                           style={[
-                            styles.pillTagText,
-                            { color: veh.accentColor },
+                            styles.actionBtnText,
+                            selected && styles.actionBtnTextSelected,
                           ]}
                         >
-                          {veh.drivetrainLabel}
+                          {selected
+                            ? '✓ Seçildi'
+                            : unlocked
+                            ? 'Seç'
+                            : `Kilidi aç · ₼ ${veh.unlockCost}`}
                         </Text>
                       </View>
-                    </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
 
-                    {/* Passive Bonus Badge */}
-                    <View style={styles.passiveChip}>
-                      <Text style={styles.passiveChipText}>
-                        ★ {veh.passiveBonus.label}
-                      </Text>
-                    </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Sola sürüşdür"
+                onPress={() => scrollCarouselBy('vehicles', -508)}
+                style={({ pressed }) => [
+                  styles.carouselArrowBtn,
+                  styles.carouselArrowLeft,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <Text style={styles.carouselArrowText}>◀</Text>
+              </Pressable>
 
-                    {/* Vehicle Sprite Preview + ui_lock_badge if locked */}
-                    <View style={styles.carouselVisualBox}>
-                      <VehicleCompositePreview
-                        vehicleId={veh.id}
-                        width={162}
-                        showDriver={false}
-                        dimmed={!unlocked}
-                      />
-                      {!unlocked ? (
-                        <Image
-                          source={UI_ASSETS.lockBadge}
-                          fadeDuration={0}
-                          resizeMode="contain"
-                          style={styles.lockOverlayIcon}
-                        />
-                      ) : null}
-                    </View>
-
-                    {/* Stat Bars */}
-                    <View style={styles.statBarsContainer}>
-                      <StatMiniBar
-                        label="Sürət"
-                        value={veh.ratings.speed}
-                        color="#58A6FF"
-                      />
-                      <StatMiniBar
-                        label="Dartı"
-                        value={veh.ratings.torque}
-                        color="#F7B731"
-                      />
-                      <StatMiniBar
-                        label="Sabitlik"
-                        value={veh.ratings.stability}
-                        color="#56D364"
-                      />
-                    </View>
-
-                    {/* Action CTA */}
-                    <View
-                      style={[
-                        styles.actionBtn,
-                        selected && styles.actionBtnSelected,
-                        !unlocked && styles.actionBtnUnlock,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.actionBtnText,
-                          selected && styles.actionBtnTextSelected,
-                        ]}
-                      >
-                        {selected
-                          ? '✓ Seçildi'
-                          : unlocked
-                          ? 'Seç'
-                          : `Kilidi aç · ₼ ${veh.unlockCost}`}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Sağa sürüşdür"
+                onPress={() => scrollCarouselBy('vehicles', 508)}
+                style={({ pressed }) => [
+                  styles.carouselArrowBtn,
+                  styles.carouselArrowRight,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <Text style={styles.carouselArrowText}>▶</Text>
+              </Pressable>
+            </View>
 
             {/* Bottom-Left Safe-Area Plate Button */}
             <View style={styles.carouselFooter}>
@@ -695,108 +831,141 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {/* MAPS TAB: Horizontal Swipeable Carousel for all 9 Azerbaijan Maps */}
         {activeTab === 'maps' ? (
           <View style={styles.carouselWrapper}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              decelerationRate="fast"
-              snapToInterval={254}
-              snapToAlignment="start"
-              contentContainerStyle={styles.carouselContent}
-            >
-              {MAPS.map((map) => {
-                const unlocked = profile.unlockedMaps.includes(map.id);
-                const selected = profile.selectedMapId === map.id;
-                const mapBest = profile.bestDistanceByMap[map.id] ?? 0;
+            <View style={styles.carouselTrackBox}>
+              <ScrollView
+                ref={mapsScrollRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                decelerationRate="fast"
+                snapToInterval={254}
+                snapToAlignment="start"
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  mapsScrollXRef.current = e.nativeEvent.contentOffset.x;
+                }}
+                contentContainerStyle={styles.carouselContent}
+              >
+                {MAPS.map((map) => {
+                  const unlocked = profile.unlockedMaps.includes(map.id);
+                  const selected = profile.selectedMapId === map.id;
+                  const mapBest = profile.bestDistanceByMap[map.id] ?? 0;
 
-                return (
-                  <Pressable
-                    key={map.id}
-                    onPress={() => handleMapAction(map)}
-                    style={[
-                      styles.carouselCard,
-                      selected && styles.carouselCardSelected,
-                    ]}
-                  >
-                    <View style={styles.carouselTopRow}>
-                      <Text style={styles.carouselTitle}>{map.name}</Text>
+                  return (
+                    <Pressable
+                      key={map.id}
+                      onPress={() => handleMapAction(map)}
+                      style={[
+                        styles.carouselCard,
+                        selected && styles.carouselCardSelected,
+                      ]}
+                    >
+                      <View style={styles.carouselTopRow}>
+                        <Text style={styles.carouselTitle}>{map.name}</Text>
+                        <View
+                          style={[
+                            styles.pillTag,
+                            { borderColor: map.accentColor },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.pillTagText,
+                              { color: map.accentColor },
+                            ]}
+                          >
+                            {map.badgeText}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Painted Map Preview from MAPS_ART_DATA + ui_lock_badge if locked */}
+                      <View style={styles.mapPreviewFrame}>
+                        <Image
+                          source={{ uri: MAPS_ART_DATA[map.id] }}
+                          fadeDuration={0}
+                          resizeMode="cover"
+                          style={[
+                            styles.mapPreviewImg,
+                            !unlocked && styles.dimmedImg,
+                          ]}
+                        />
+                        {!unlocked ? (
+                          <Image
+                            source={UI_ASSETS.lockBadge}
+                            fadeDuration={0}
+                            resizeMode="contain"
+                            style={styles.lockOverlayIcon}
+                          />
+                        ) : null}
+                      </View>
+
+                      <Text style={styles.mapDescText} numberOfLines={2}>
+                        {map.description}
+                      </Text>
+
+                      <View style={styles.mapRecordRow}>
+                        <Image
+                          source={UI_ASSETS.recordMedal}
+                          fadeDuration={0}
+                          resizeMode="contain"
+                          style={styles.recordMedalIcon}
+                        />
+                        <Text style={styles.miniSpecHighlight}>
+                          Rekord: {mapBest} m
+                        </Text>
+                      </View>
+
                       <View
                         style={[
-                          styles.pillTag,
-                          { borderColor: map.accentColor },
+                          styles.actionBtn,
+                          selected && styles.actionBtnSelected,
+                          !unlocked && styles.actionBtnUnlock,
                         ]}
                       >
                         <Text
                           style={[
-                            styles.pillTagText,
-                            { color: map.accentColor },
+                            styles.actionBtnText,
+                            selected && styles.actionBtnTextSelected,
                           ]}
                         >
-                          {map.badgeText}
+                          {selected
+                            ? '✓ Seçildi'
+                            : unlocked
+                            ? 'Seç'
+                            : `Kilidi aç · ₼ ${map.unlockCost}`}
                         </Text>
                       </View>
-                    </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
 
-                    {/* Painted Map Preview from MAPS_ART_DATA + ui_lock_badge if locked */}
-                    <View style={styles.mapPreviewFrame}>
-                      <Image
-                        source={{ uri: MAPS_ART_DATA[map.id] }}
-                        fadeDuration={0}
-                        resizeMode="cover"
-                        style={[
-                          styles.mapPreviewImg,
-                          !unlocked && styles.dimmedImg,
-                        ]}
-                      />
-                      {!unlocked ? (
-                        <Image
-                          source={UI_ASSETS.lockBadge}
-                          fadeDuration={0}
-                          resizeMode="contain"
-                          style={styles.lockOverlayIcon}
-                        />
-                      ) : null}
-                    </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Sola sürüşdür"
+                onPress={() => scrollCarouselBy('maps', -508)}
+                style={({ pressed }) => [
+                  styles.carouselArrowBtn,
+                  styles.carouselArrowLeft,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <Text style={styles.carouselArrowText}>◀</Text>
+              </Pressable>
 
-                    <Text style={styles.mapDescText} numberOfLines={2}>
-                      {map.description}
-                    </Text>
-
-                    <View style={styles.mapRecordRow}>
-                      <Image
-                        source={UI_ASSETS.recordMedal}
-                        fadeDuration={0}
-                        resizeMode="contain"
-                        style={styles.recordMedalIcon}
-                      />
-                      <Text style={styles.miniSpecHighlight}>
-                        Rekord: {mapBest} m
-                      </Text>
-                    </View>
-
-                    <View
-                      style={[
-                        styles.actionBtn,
-                        selected && styles.actionBtnSelected,
-                        !unlocked && styles.actionBtnUnlock,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.actionBtnText,
-                          selected && styles.actionBtnTextSelected,
-                        ]}
-                      >
-                        {selected
-                          ? '✓ Seçildi'
-                          : unlocked
-                          ? 'Seç'
-                          : `Kilidi aç · ₼ ${map.unlockCost}`}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Sağa sürüşdür"
+                onPress={() => scrollCarouselBy('maps', 508)}
+                style={({ pressed }) => [
+                  styles.carouselArrowBtn,
+                  styles.carouselArrowRight,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <Text style={styles.carouselArrowText}>▶</Text>
+              </Pressable>
+            </View>
 
             <View style={styles.carouselFooter}>
               <Pressable
@@ -1269,10 +1438,40 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 6,
   },
+  carouselTrackBox: {
+    flex: 1,
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  carouselArrowBtn: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -22,
+    width: 40,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(12, 18, 32, 0.88)',
+    borderColor: 'rgba(242, 204, 96, 0.65)',
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 20,
+  },
+  carouselArrowLeft: {
+    left: 2,
+  },
+  carouselArrowRight: {
+    right: 2,
+  },
+  carouselArrowText: {
+    color: '#FEF08A',
+    fontSize: 16,
+    fontWeight: '900',
+  },
   carouselContent: {
     gap: 10,
     paddingVertical: 2,
-    paddingRight: 16,
+    paddingHorizontal: 36,
     alignItems: 'stretch',
   },
   carouselCard: {

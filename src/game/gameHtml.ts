@@ -289,6 +289,14 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         } catch (e) { return false; }
       }
 
+      var currentGear = 1;
+      var shiftDipEndTime = 0;
+      var airRevRpm = 0.2;
+      var isSportCar =
+        BOOT.config.vehicleId === 'car_supra' ||
+        BOOT.config.vehicleId === 'car_m4' ||
+        BOOT.config.vehicleId === 'car_buggy';
+
       function updateContinuous(speedMs, maxSpeedMs, throttle, brake, turboActive, windStrength, grounded, onLooseSurface, isGameOver, isPaused) {
         if (!unlocked || !actx) return;
         ensureLoops();
@@ -299,17 +307,53 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           if (!soundEnabled || isGameOver || isPaused) {
             engineGain.gain.setTargetAtTime(0.0001, now, 0.08);
           } else {
-            var speedRatio = Math.min(1.15, Math.abs(speedMs) / Math.max(8, maxSpeedMs));
-            var rpmNorm = Math.min(1.0, speedRatio * 0.72 + (throttle ? 0.24 : 0) + (turboActive ? 0.14 : 0));
+            var speedRatio = Math.min(1.25, Math.abs(speedMs) / Math.max(8, maxSpeedMs));
+            var rpmNorm = 0.14;
+
+            if (!grounded) {
+              // Airborne: engine revs freely with zero road load!
+              airRevRpm += ((throttle ? 0.96 : 0.18) - airRevRpm) * (throttle ? 0.22 : 0.14);
+              rpmNorm = Math.min(1.0, airRevRpm + (turboActive ? 0.12 : 0));
+            } else {
+              // Grounded: realistic 5-speed gear transitions
+              var gearBounds = [0.0, 0.22, 0.44, 0.66, 0.88, 1.26];
+              var targetGear = 1;
+              for (var g = 1; g <= 5; g++) {
+                if (speedRatio >= gearBounds[g - 1]) targetGear = g;
+              }
+              if (targetGear > currentGear && throttle) {
+                currentGear = targetGear;
+                shiftDipEndTime = now + 0.065; // Crisp ~65ms gear-shift cadence dip
+                if (isSportCar) {
+                  playOneShot('sfx_bump', 0.13, 1.85 + Math.random() * 0.28, null, 1850);
+                }
+              } else if (targetGear < currentGear) {
+                currentGear = targetGear;
+              }
+
+              var gLo = gearBounds[currentGear - 1];
+              var gHi = gearBounds[currentGear];
+              var inGearFrac = Math.max(0, Math.min(1, (speedRatio - gLo) / Math.max(0.14, gHi - gLo)));
+              var baseFloor = currentGear === 1 ? 0.12 : 0.32;
+              rpmNorm = baseFloor + inGearFrac * (1.0 - baseFloor) * 0.84 + (throttle ? 0.14 : 0) + (turboActive ? 0.12 : 0);
+              rpmNorm = Math.min(1.0, rpmNorm);
+              airRevRpm = rpmNorm;
+
+              if (now < shiftDipEndTime) {
+                rpmNorm *= 0.72;
+              }
+            }
+
             var minP = Math.max(0.78, Math.min(1.05, sp.basePitch * 0.92));
-            var maxP = Math.min(1.58, Math.max(1.28, sp.maxPitch * 0.78));
+            var maxP = Math.min(1.62, Math.max(1.32, sp.maxPitch * 0.80));
             var targetPitch = minP + (maxP - minP) * rpmNorm;
-            targetPitch = Math.max(0.78, Math.min(1.58, targetPitch));
-            var targetVol = sp.volume * (0.24 + (throttle ? 0.26 : 0) + speedRatio * 0.20 + (turboActive ? 0.10 : 0));
-            engineNode.playbackRate.setTargetAtTime(targetPitch, now, 0.09);
-            engineGain.gain.setTargetAtTime(Math.min(0.54, targetVol), now, 0.09);
+            targetPitch = Math.max(0.76, Math.min(1.62, targetPitch));
+            var inShiftDip = now < shiftDipEndTime;
+            var targetVol = sp.volume * (0.24 + (throttle ? 0.26 : 0) + speedRatio * 0.18 + (turboActive ? 0.10 : 0)) * (inShiftDip ? 0.78 : 1.0);
+            engineNode.playbackRate.setTargetAtTime(targetPitch, now, inShiftDip ? 0.025 : 0.065);
+            engineGain.gain.setTargetAtTime(Math.min(0.54, targetVol), now, inShiftDip ? 0.025 : 0.07);
             if (engineFilter) {
-              engineFilter.frequency.setTargetAtTime(2100 + rpmNorm * 700, now, 0.1);
+              engineFilter.frequency.setTargetAtTime(2000 + rpmNorm * 850, now, 0.08);
             }
           }
         }
@@ -1109,13 +1153,30 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       var vNorm = mvx * n.nx + mvy * n.ny;
       var vTan = mvx * n.tx + mvy * n.ty;
 
-      if (!wasGrounded && vNorm < -3.8) {
-        AudioEngine.playBump(Math.min(1, (-vNorm - 3.0) / 8.0));
-        for (var d = 0; d < 4; d++) {
+      if (!wasGrounded && vNorm < -3.0) {
+        var impact = Math.min(1, (-vNorm - 2.6) / 9.0);
+        AudioEngine.playBump(impact);
+        // Proportional landing micro-shake (2–6px, decays cleanly in ~180ms)
+        cam.shake = Math.max(cam.shake, 0.08 + impact * 0.22);
+        var burstCount = lowFpsMode ? 4 : Math.round(5 + impact * 5);
+        var isSnowLand = activeConfig.mapId === 'map_shahdag' || isInSnowPatch(wx);
+        var isMudLand = activeConfig.mapId === 'map_lenkeran' || isInMudPatch(wx);
+        for (var d = 0; d < burstCount; d++) {
+          var lCol = isSnowLand
+            ? (d % 2 === 0 ? 'rgba(240, 249, 255, 0.92)' : 'rgba(186, 230, 253, 0.85)')
+            : isMudLand
+            ? (d % 2 === 0 ? 'rgba(68, 40, 22, 0.92)' : 'rgba(98, 62, 36, 0.85)')
+            : (d % 2 === 0 ? 'rgba(196, 170, 138, 0.68)' : 'rgba(162, 142, 118, 0.56)');
           spawnParticle(
-            wx, wy - P.wheelRadius,
-            (Math.random() - 0.5) * 4, 1.2 + Math.random() * 2.2,
-            3 + Math.random() * 3, 'rgba(185, 165, 140, 0.55)', 0.45, 0.35, false
+            wx + (Math.random() - 0.5) * 0.35,
+            wy - P.wheelRadius,
+            (Math.random() - 0.5) * (3.6 + impact * 4.2),
+            1.1 + Math.random() * (2.2 + impact * 2.4),
+            (isMudLand ? 2.8 : 3.2) + Math.random() * (2.5 + impact * 2.2),
+            lCol,
+            0.38 + impact * 0.24,
+            isMudLand ? 0.85 : 0.32,
+            false
           );
         }
       }
@@ -1606,15 +1667,18 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
-      // Camera follow: keeps vehicle around ~31% screen X (well clear of left brake pedal) & higher above bottom HUD
-      var lookAhead = Math.max(2.1, Math.min(3.8, 2.2 + car.vx * 0.095));
-      cam.x += (car.x + lookAhead - cam.x) * Math.min(1, 5.5 * dt);
-      cam.y += (car.y + 0.65 + Math.max(-0.4, Math.min(1.4, car.vy * 0.07)) - cam.y) * Math.min(1, 4.8 * dt);
+      // Dynamic Speed Look-Ahead & Subtle Zoom-Out (40 -> 110 km/h) so players read upcoming hills & bridges clearly
       var spdKmhNow = Math.abs(car.vx) * 3.6;
-      var highSpeedZoom = spdKmhNow > 62 ? Math.min(1, (spdKmhNow - 62) / 36) : 0;
-      var targetZoom = nitroActive ? 0.88 : 1.0 - highSpeedZoom * 0.12;
-      cam.zoom += (targetZoom - cam.zoom) * Math.min(1, 3.2 * dt);
-      cam.shake = Math.max(0, cam.shake - dt * 1.6);
+      var speedT = Math.max(0, Math.min(1, (spdKmhNow - 40) / 70));
+      var speedEase = speedT * speedT * (3 - 2 * speedT);
+      var lookAhead = Math.max(2.1, Math.min(4.85, 2.2 + car.vx * 0.095 + speedEase * 1.35));
+      cam.x += (car.x + lookAhead - cam.x) * Math.min(1, 5.2 * dt);
+      cam.y += (car.y + 0.65 + Math.max(-0.4, Math.min(1.4, car.vy * 0.07)) - cam.y) * Math.min(1, 4.8 * dt);
+      var targetZoom = nitroActive
+        ? Math.min(0.86, 1.0 - speedEase * 0.14 - 0.03)
+        : 1.0 - speedEase * 0.14;
+      cam.zoom += (targetZoom - cam.zoom) * Math.min(1, 2.8 * dt);
+      cam.shake = Math.max(0, cam.shake - dt * 1.65);
 
       spawnWorldAhead(car.x + 185);
 

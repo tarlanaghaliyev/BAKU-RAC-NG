@@ -701,14 +701,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     };
 
     window.addEventListener('message', onWindowMessage);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('blur', onBlur);
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    // Auto-focus game iframe on mount for instant PC keyboard play
+    const focusTimer = setTimeout(() => {
+      iframeRef.current?.focus?.();
+    }, 60);
     return () => {
+      clearTimeout(focusTimer);
       window.removeEventListener('message', onWindowMessage);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointerdown', onPointerDown);
     };
@@ -785,12 +790,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           ref={iframeRef}
           srcDoc={gameHtml}
           title="Yoxuş: Qafqaz Rallisi"
+          tabIndex={0}
+          onLoad={() => {
+            iframeRef.current?.focus?.();
+          }}
           style={{
             width: '100%',
             height: '100%',
             border: 'none',
             display: 'block',
             touchAction: 'none',
+            outline: 'none',
           }}
         />
       ) : (
