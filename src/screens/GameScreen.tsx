@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -10,7 +10,7 @@ import {
   computeUpgradedVehicleStats,
   getVehicleById,
 } from '../data/vehicles';
-import { GAME_HTML } from '../game/gameHtml';
+import { buildGameHtml } from '../game/gameHtml';
 import type {
   GameOverReason,
   GameUiState,
@@ -26,23 +26,48 @@ interface GameScreenProps {
     finalDistance: number,
     finalRunCoins: number
   ) => { nextProfile: SavedProfile; isNewRecord: boolean };
+  onRecordDailyProgress: (kind: 'flips' | 'radars', delta: number) => void;
   onOpenGarage: () => void;
+  onOpenSettings: () => void;
   onReturnHome: () => void;
   onToggleSound: () => void;
 }
 
 function buildRunConfig(profile: SavedProfile): RunSimulationConfig {
+  const vehicle = getVehicleById(profile.selectedVehicleId);
   const upgrades = profile.upgradesByVehicle[profile.selectedVehicleId];
   const map = getMapById(profile.selectedMapId);
   return {
     vehicleId: profile.selectedVehicleId,
+    riderType: vehicle.riderType ?? 'car',
+    gaugeStyle: vehicle.gaugeStyle,
     mapId: profile.selectedMapId,
     licensePlate: profile.selectedPlate,
-    soundMuted: profile.soundMuted,
+    bestDistance: profile.bestDistanceByMap[profile.selectedMapId] ?? 0,
+    soundEnabled: profile.settings.soundEnabled,
+    musicWindEnabled: profile.settings.musicWindEnabled,
+    manualNitro: profile.settings.manualNitro,
     upgrades,
     stats: computeUpgradedVehicleStats(profile.selectedVehicleId, upgrades),
+    passiveBonus: vehicle.passiveBonus,
+    surfaceType: map.surfaceType,
+    weather: map.weather,
+    isCoastal: map.isCoastal,
+    isDaylightCycle: map.isDaylightCycle,
+    hasBridges: map.hasBridges,
+    hasRadarCameras: map.hasRadarCameras,
     hasXezriWind: map.hasXezriWind,
     hasMudPatches: map.hasMudPatches,
+    hasSnowPatches: map.hasSnowPatches,
+    hasSpeedBumps: map.hasSpeedBumps,
+    hasCobbleBumps: map.hasCobbleBumps,
+    landmarkKeys: map.landmarkKeys,
+    propKeys: map.propKeys,
+    roadTopColor: map.roadTopColor,
+    roadBodyColor: map.roadBodyColor,
+    subsoilTopColor: map.subsoilTopColor,
+    subsoilBotColor: map.subsoilBotColor,
+    horizonFogColor: map.horizonFogColor,
   };
 }
 
@@ -52,6 +77,7 @@ function createInitialUiState(profile: SavedProfile): GameUiState {
     isGameOver: false,
     gameOverReason: null,
     isNewRecord: false,
+    snapshotUri: null,
     distance: 0,
     bestDistance: profile.bestDistanceByMap[profile.selectedMapId] ?? 0,
     speed: 0,
@@ -60,10 +86,13 @@ function createInitialUiState(profile: SavedProfile): GameUiState {
     totalCoins: profile.totalCoins,
     isAirborne: false,
     turboRemaining: 0,
+    nitroCharge: 0,
+    nitroActive: false,
     windPhase: 'CALM',
     windStrength: 0,
     inMud: false,
-    soundMuted: profile.soundMuted,
+    inSnow: false,
+    soundEnabled: profile.settings.soundEnabled,
     selectedPlate: profile.selectedPlate,
     activeVehicleName: getVehicleById(profile.selectedVehicleId).name,
     activeMapName: getMapById(profile.selectedMapId).name,
@@ -72,19 +101,34 @@ function createInitialUiState(profile: SavedProfile): GameUiState {
   };
 }
 
+const WEB_NO_SELECT_STYLE =
+  Platform.OS === 'web'
+    ? ({
+        touchAction: 'none',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+      } as Record<string, string>)
+    : undefined;
+
 /**
- * Fullscreen landscape WebView gameplay host with real metal brake/gas pedals,
- * instant multi-touch bridge, offline Web Audio SFX sync, haptics, and HUD.
+ * Fullscreen landscape gameplay host (Native WebView on iOS/Android, borderless iframe on Web):
+ * - Surgically builds lightweight HTML for ONLY the active vehicle + active map + active engine WAV
+ * - Clean transparent metal pedals (scale-down press feedback only, zero dark rectangular box behind pedals)
+ * - Supports mobile touch, desktop mouse, and PC keyboard controls on Web
  */
 export const GameScreen: React.FC<GameScreenProps> = ({
   profile,
   onCommitRun,
+  onRecordDailyProgress,
   onOpenGarage,
+  onOpenSettings,
   onReturnHome,
   onToggleSound,
 }) => {
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView<object>>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const controlsRef = useRef<VehicleControlInput>({
     throttle: 0,
@@ -102,48 +146,103 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   const [brakeActive, setBrakeActive] = useState(false);
   const [throttleActive, setThrottleActive] = useState(false);
+  const [nitroPressed, setNitroPressed] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const isPausedRef = useRef(false);
+  const [coinCombo, setCoinCombo] = useState(0);
+  const coinComboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [uiState, setUiState] = useState<GameUiState>(() =>
     createInitialUiState(profile)
   );
 
-  // Keep profileRef synced and push live sound mute toggles to WebView immediately
   useEffect(() => {
-    const prevMuted = profileRef.current.soundMuted;
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
+
+  useEffect(() => {
+    return () => {
+      if (coinComboTimerRef.current) clearTimeout(coinComboTimerRef.current);
+    };
+  }, []);
+
+  // Unified cross-platform bridge command sender (iframe postMessage on Web, injectJavaScript on Native)
+  const postToEngine = useCallback(
+    (webPayload: Record<string, unknown>, nativeJs: string) => {
+      if (Platform.OS === 'web') {
+        iframeRef.current?.contentWindow?.postMessage(webPayload, '*');
+      } else {
+        webViewRef.current?.injectJavaScript(nativeJs);
+      }
+    },
+    []
+  );
+
+  // Surgical per-run HTML payload (~75% lighter): memoized per active vehicle + map + upgrade levels
+  const runSignature = `${profile.selectedVehicleId}|${profile.selectedMapId}|${JSON.stringify(
+    profile.upgradesByVehicle[profile.selectedVehicleId]
+  )}`;
+  const gameHtml = useMemo(
+    () => buildGameHtml(buildRunConfig(profileRef.current)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [runSignature]
+  );
+
+  // Sync profile changes & live audio/nitro settings to engine without reloading HTML
+  useEffect(() => {
+    const prevSnd = profileRef.current.settings.soundEnabled;
+    const prevMsc = profileRef.current.settings.musicWindEnabled;
+    const prevManualNitro = profileRef.current.settings.manualNitro;
     profileRef.current = profile;
 
     setUiState((prev) => ({
       ...prev,
       totalCoins: profile.totalCoins,
-      soundMuted: profile.soundMuted,
+      soundEnabled: profile.settings.soundEnabled,
       selectedPlate: profile.selectedPlate,
       activeVehicleName: getVehicleById(profile.selectedVehicleId).name,
       activeMapName: getMapById(profile.selectedMapId).name,
     }));
 
-    if (webViewReadyRef.current && prevMuted !== profile.soundMuted) {
-      webViewRef.current?.injectJavaScript(
-        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setMuted(${profile.soundMuted ? 'true' : 'false'});true;`
+    if (
+      webViewReadyRef.current &&
+      (prevSnd !== profile.settings.soundEnabled ||
+        prevMsc !== profile.settings.musicWindEnabled)
+    ) {
+      postToEngine(
+        {
+          type: 'SET_AUDIO_SETTINGS',
+          soundEnabled: profile.settings.soundEnabled,
+          musicWindEnabled: profile.settings.musicWindEnabled,
+        },
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setAudioSettings(${
+          profile.settings.soundEnabled ? 'true' : 'false'
+        },${profile.settings.musicWindEnabled ? 'true' : 'false'});true;`
       );
     }
-  }, [profile]);
 
-  const injectConfigAndRestart = useCallback((nextProfile: SavedProfile) => {
-    const config = buildRunConfig(nextProfile);
-    const payloadJson = JSON.stringify(config);
-    webViewRef.current?.injectJavaScript(
-      `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.configureAndRestart(${payloadJson});true;`
-    );
-  }, []);
+    if (
+      webViewReadyRef.current &&
+      prevManualNitro !== profile.settings.manualNitro
+    ) {
+      setNitroPressed(false);
+      postToEngine(
+        {
+          type: 'SET_MANUAL_NITRO',
+          enabled: profile.settings.manualNitro,
+        },
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setManualNitro(${
+          profile.settings.manualNitro ? 'true' : 'false'
+        });true;`
+      );
+    }
+  }, [profile, postToEngine]);
 
   const bankCurrentRunIfNeeded = useCallback((): {
     nextProfile: SavedProfile;
     isNewRecord: boolean;
   } => {
     if (runCommittedRef.current) {
-      return {
-        nextProfile: profileRef.current,
-        isNewRecord: false,
-      };
+      return { nextProfile: profileRef.current, isNewRecord: false };
     }
 
     const cur = profileRef.current;
@@ -157,10 +256,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       return result;
     }
 
-    return {
-      nextProfile: cur,
-      isNewRecord: false,
-    };
+    return { nextProfile: cur, isNewRecord: false };
   }, [onCommitRun]);
 
   const pushControlsImmediate = useCallback(
@@ -171,21 +267,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       ) {
         return;
       }
-      controlsRef.current = {
-        throttle: nextThrottle,
-        brake: nextBrake,
-      };
-      webViewRef.current?.injectJavaScript(
+      controlsRef.current = { throttle: nextThrottle, brake: nextBrake };
+      postToEngine(
+        { type: 'SET_CONTROLS', throttle: nextThrottle, brake: nextBrake },
         `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setControls(${nextThrottle},${nextBrake});true;`
       );
     },
-    []
+    [postToEngine]
   );
 
   const setBrakePedal = useCallback(
     (pressed: boolean) => {
-      const nextBrake: 0 | 1 = pressed ? 1 : 0;
-      pushControlsImmediate(controlsRef.current.throttle, nextBrake);
+      pushControlsImmediate(controlsRef.current.throttle, pressed ? 1 : 0);
       setBrakeActive(pressed);
     },
     [pushControlsImmediate]
@@ -193,79 +286,122 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   const setThrottlePedal = useCallback(
     (pressed: boolean) => {
-      const nextThrottle: 0 | 1 = pressed ? 1 : 0;
-      pushControlsImmediate(nextThrottle, controlsRef.current.brake);
+      pushControlsImmediate(pressed ? 1 : 0, controlsRef.current.brake);
       setThrottleActive(pressed);
     },
     [pushControlsImmediate]
   );
 
-  const startFreshRun = useCallback(
-    (targetProfile: SavedProfile) => {
-      runCommittedRef.current = false;
-      latestRunMetricsRef.current = { distance: 0, runCoins: 0 };
-      controlsRef.current = { throttle: 0, brake: 0 };
-      setBrakeActive(false);
-      setThrottleActive(false);
-
-      const mapBest =
-        targetProfile.bestDistanceByMap[targetProfile.selectedMapId] ?? 0;
-      setUiState((prev) => ({
-        ...prev,
-        isGameOver: false,
-        gameOverReason: null,
-        isNewRecord: false,
-        distance: 0,
-        bestDistance: mapBest,
-        speed: 0,
-        fuel: 100,
-        runCoins: 0,
-        totalCoins: targetProfile.totalCoins,
-        isAirborne: false,
-        turboRemaining: 0,
-        windPhase: 'CALM',
-        windStrength: 0,
-        inMud: false,
-        soundMuted: targetProfile.soundMuted,
-        selectedPlate: targetProfile.selectedPlate,
-        activeVehicleName: getVehicleById(targetProfile.selectedVehicleId).name,
-        activeMapName: getMapById(targetProfile.selectedMapId).name,
-      }));
-
-      injectConfigAndRestart(targetProfile);
+  const setNitroPedal = useCallback(
+    (pressed: boolean) => {
+      setNitroPressed(pressed);
+      postToEngine(
+        { type: 'SET_NITRO', active: pressed ? 1 : 0 },
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setNitro(${pressed ? 1 : 0});true;`
+      );
     },
-    [injectConfigAndRestart]
+    [postToEngine]
   );
 
   const handleRestart = useCallback(() => {
     const { nextProfile } = bankCurrentRunIfNeeded();
-    startFreshRun(nextProfile);
-  }, [bankCurrentRunIfNeeded, startFreshRun]);
+    runCommittedRef.current = false;
+    latestRunMetricsRef.current = { distance: 0, runCoins: 0 };
+    controlsRef.current = { throttle: 0, brake: 0 };
+    setBrakeActive(false);
+    setThrottleActive(false);
+    setNitroPressed(false);
+
+    const mapBest =
+      nextProfile.bestDistanceByMap[nextProfile.selectedMapId] ?? 0;
+    setUiState((prev) => ({
+      ...prev,
+      isGameOver: false,
+      gameOverReason: null,
+      isNewRecord: false,
+      snapshotUri: null,
+      distance: 0,
+      bestDistance: mapBest,
+      speed: 0,
+      fuel: 100,
+      runCoins: 0,
+      totalCoins: nextProfile.totalCoins,
+      isAirborne: false,
+      turboRemaining: 0,
+      nitroCharge: 0,
+      nitroActive: false,
+      windPhase: 'CALM',
+      windStrength: 0,
+      inMud: false,
+      inSnow: false,
+    }));
+
+    setIsPaused(false);
+    setCoinCombo(0);
+    if (coinComboTimerRef.current) {
+      clearTimeout(coinComboTimerRef.current);
+      coinComboTimerRef.current = null;
+    }
+
+    postToEngine(
+      { type: 'RESTART', bestDistance: mapBest },
+      `window.__YOXUS_BRIDGE__&&(window.__YOXUS_BRIDGE__.setPaused(false),window.__YOXUS_BRIDGE__.restart(${mapBest}));true;`
+    );
+  }, [bankCurrentRunIfNeeded, postToEngine]);
+
+  const handleSetPaused = useCallback(
+    (paused: boolean) => {
+      setIsPaused(paused);
+      if (paused) {
+        controlsRef.current = { throttle: 0, brake: 0 };
+        setBrakeActive(false);
+        setThrottleActive(false);
+        setNitroPressed(false);
+      }
+      postToEngine(
+        { type: 'SET_PAUSED', paused },
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setPaused(${paused ? 'true' : 'false'});true;`
+      );
+    },
+    [postToEngine]
+  );
+
+  const handleCameraShutter = useCallback(() => {
+    if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+    postToEngine(
+      { type: 'TRIGGER_CAMERA_SHUTTER' },
+      `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.triggerCameraShutter();true;`
+    );
+  }, [postToEngine]);
 
   const handleOpenGaragePress = useCallback(() => {
+    setIsPaused(false);
     bankCurrentRunIfNeeded();
     controlsRef.current = { throttle: 0, brake: 0 };
     setBrakeActive(false);
     setThrottleActive(false);
+    setNitroPressed(false);
     onOpenGarage();
   }, [bankCurrentRunIfNeeded, onOpenGarage]);
 
   const handleReturnHomePress = useCallback(() => {
+    setIsPaused(false);
     bankCurrentRunIfNeeded();
     controlsRef.current = { throttle: 0, brake: 0 };
     setBrakeActive(false);
     setThrottleActive(false);
+    setNitroPressed(false);
     onReturnHome();
   }, [bankCurrentRunIfNeeded, onReturnHome]);
 
   const handleToggleDebugFps = useCallback(() => {
-    setUiState((prev) => ({
-      ...prev,
-      showDebugFps: !prev.showDebugFps,
-    }));
+    setUiState((prev) => ({ ...prev, showDebugFps: !prev.showDebugFps }));
   }, []);
 
   const triggerGameOverHaptic = useCallback((reason: GameOverReason) => {
+    if (!profileRef.current.settings.hapticsEnabled) return;
     if (reason === 'CRASH') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
         () => {}
@@ -277,9 +413,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, []);
 
-  const handleWebViewMessage = useCallback(
-    (event: WebViewMessageEvent) => {
-      const raw = event.nativeEvent.data;
+  const processEngineMessage = useCallback(
+    (raw: string) => {
       if (!raw) return;
 
       let parsed: WebViewToRNMessage;
@@ -289,58 +424,48 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         return;
       }
 
+      if (parsed.type === 'KEY_ACTION') {
+        if (parsed.payload.action === 'RESTART') {
+          handleRestart();
+        } else if (parsed.payload.action === 'PAUSE_TOGGLE') {
+          handleSetPaused(!isPausedRef.current);
+        }
+        return;
+      }
+
       if (parsed.type === 'READY') {
         webViewReadyRef.current = true;
-        setUiState((prev) => ({
-          ...prev,
-          isReady: true,
-        }));
-        injectConfigAndRestart(profileRef.current);
+        setUiState((prev) => ({ ...prev, isReady: true }));
         return;
       }
 
       if (parsed.type === 'HUD_UPDATE') {
-        const {
-          distance,
-          maxDistance,
-          speed,
-          fuel,
-          runCoins,
-          isAirborne,
-          turboRemaining,
-          windPhase,
-          windStrength,
-          inMud,
-          fps,
-        } = parsed.payload;
-
+        const p = parsed.payload;
         if (!runCommittedRef.current) {
           latestRunMetricsRef.current = {
-            distance: Math.max(distance, maxDistance),
-            runCoins,
+            distance: Math.max(p.distance, p.maxDistance),
+            runCoins: p.runCoins,
           };
         }
 
         setUiState((prev) => {
-          if (prev.isGameOver) {
-            return {
-              ...prev,
-              fps,
-            };
-          }
+          if (prev.isGameOver) return { ...prev, fps: p.fps };
           return {
             ...prev,
-            distance,
-            bestDistance: Math.max(prev.bestDistance, maxDistance),
-            speed,
-            fuel,
-            runCoins,
-            isAirborne,
-            turboRemaining,
-            windPhase,
-            windStrength,
-            inMud,
-            fps,
+            distance: p.distance,
+            bestDistance: Math.max(prev.bestDistance, p.maxDistance),
+            speed: p.speed,
+            fuel: p.fuel,
+            runCoins: p.runCoins,
+            isAirborne: p.isAirborne,
+            turboRemaining: p.turboRemaining,
+            nitroCharge: p.nitroCharge ?? prev.nitroCharge,
+            nitroActive: p.nitroActive ?? false,
+            windPhase: p.windPhase,
+            windStrength: p.windStrength,
+            inMud: p.inMud,
+            inSnow: p.inSnow,
+            fps: p.fps,
           };
         });
         return;
@@ -350,23 +475,39 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         const { kind, runCoins, fuel } = parsed.payload;
         latestRunMetricsRef.current.runCoins = runCoins;
 
-        if (kind === 'FUEL') {
-          Haptics.notificationAsync(
-            Haptics.NotificationFeedbackType.Success
-          ).catch(() => {});
-        } else if (kind === 'TURBO') {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-        } else {
-          const now = Date.now();
-          if (now - lastCoinHapticMsRef.current >= 90) {
-            lastCoinHapticMsRef.current = now;
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        if (kind === 'COIN') {
+          const coinAmt = parsed.payload.amount;
+          setCoinCombo((prev) => prev + coinAmt);
+          if (coinComboTimerRef.current) clearTimeout(coinComboTimerRef.current);
+          coinComboTimerRef.current = setTimeout(() => {
+            setCoinCombo(0);
+            coinComboTimerRef.current = null;
+          }, 1300);
+        }
+
+        if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+          if (kind === 'FUEL') {
+            Haptics.notificationAsync(
+              Haptics.NotificationFeedbackType.Success
+            ).catch(() => {});
+          } else if (kind === 'TURBO') {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(
               () => {}
             );
+          } else {
+            const now = Date.now();
+            if (now - lastCoinHapticMsRef.current >= 90) {
+              lastCoinHapticMsRef.current = now;
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                () => {}
+              );
+            }
           }
         }
 
         const turboDur = kind === 'TURBO' ? parsed.payload.duration : undefined;
+        const nextNitroCharge =
+          kind === 'TURBO' ? parsed.payload.nitroCharge : undefined;
         setUiState((prev) =>
           prev.isGameOver
             ? prev
@@ -376,34 +517,61 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 fuel,
                 turboRemaining:
                   turboDur !== undefined ? turboDur : prev.turboRemaining,
+                nitroCharge:
+                  nextNitroCharge !== undefined
+                    ? nextNitroCharge
+                    : prev.nitroCharge,
               }
         );
         return;
       }
 
       if (parsed.type === 'STUNT') {
+        const { stunt, runCoins } = parsed.payload;
+        latestRunMetricsRef.current.runCoins = runCoins;
+        if (stunt === 'SALTO') {
+          onRecordDailyProgress('flips', 1);
+        }
+        if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+            () => {}
+          );
+        }
+        setUiState((prev) => (prev.isGameOver ? prev : { ...prev, runCoins }));
+        return;
+      }
+
+      if (parsed.type === 'RADAR') {
         const { runCoins } = parsed.payload;
         latestRunMetricsRef.current.runCoins = runCoins;
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        onRecordDailyProgress('radars', 1);
+        if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+            () => {}
+          );
+        }
+        setUiState((prev) => (prev.isGameOver ? prev : { ...prev, runCoins }));
+        return;
+      }
 
-        setUiState((prev) =>
-          prev.isGameOver
-            ? prev
-            : {
-                ...prev,
-                runCoins,
-              }
-        );
+      if (parsed.type === 'MILESTONE') {
+        const { runCoins } = parsed.payload;
+        latestRunMetricsRef.current.runCoins = runCoins;
+        if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+          Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success
+          ).catch(() => {});
+        }
+        setUiState((prev) => (prev.isGameOver ? prev : { ...prev, runCoins }));
         return;
       }
 
       if (parsed.type === 'GAME_OVER') {
-        const { reason, distance, maxDistance, runCoins } = parsed.payload;
+        const { reason, distance, maxDistance, runCoins, snapshotUri } =
+          parsed.payload;
         const bestRunDist = Math.max(distance, maxDistance);
-        latestRunMetricsRef.current = {
-          distance: bestRunDist,
-          runCoins,
-        };
+        latestRunMetricsRef.current = { distance: bestRunDist, runCoins };
+        setNitroPressed(false);
 
         let nextProfile = profileRef.current;
         let isNewRecord = false;
@@ -415,16 +583,21 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           profileRef.current = nextProfile;
         }
 
-        triggerGameOverHaptic(reason);
+        if (Platform.OS !== 'web') {
+          triggerGameOverHaptic(reason);
+        }
 
         const mapBest =
-          nextProfile.bestDistanceByMap[nextProfile.selectedMapId] ?? bestRunDist;
+          nextProfile.bestDistanceByMap[nextProfile.selectedMapId] ??
+          bestRunDist;
 
         setUiState((prev) => ({
           ...prev,
           isGameOver: true,
           gameOverReason: reason,
           isNewRecord: prev.isGameOver ? prev.isNewRecord : isNewRecord,
+          snapshotUri: snapshotUri ?? prev.snapshotUri,
+          selectedPlate: nextProfile.selectedPlate,
           distance: prev.isGameOver ? prev.distance : distance,
           bestDistance: mapBest,
           runCoins,
@@ -432,42 +605,168 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           speed: 0,
           fuel: reason === 'OUT_OF_FUEL' ? 0 : prev.fuel,
           turboRemaining: 0,
+          nitroCharge: 0,
+          nitroActive: false,
           inMud: false,
+          inSnow: false,
           isAirborne: false,
         }));
       }
     },
-    [injectConfigAndRestart, onCommitRun, triggerGameOverHaptic]
+    [
+      handleRestart,
+      handleSetPaused,
+      onCommitRun,
+      onRecordDailyProgress,
+      triggerGameOverHaptic,
+    ]
   );
 
-  const horizontalInset = Math.max(insets.left, insets.right, 18);
-  const bottomInset = Math.max(insets.bottom, 12);
+  const handleWebViewMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      processEngineMessage(event.nativeEvent.data);
+    },
+    [processEngineMessage]
+  );
+
+  // Web iframe message bridge + parent-window PC keyboard controls + audio unlock
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+
+    const onWindowMessage = (event: MessageEvent) => {
+      if (typeof event.data === 'string') {
+        processEngineMessage(event.data);
+      }
+    };
+
+    const keysDown: Record<string, boolean> = {};
+    const syncKeys = () => {
+      const th: 0 | 1 = keysDown.ArrowRight || keysDown.KeyD ? 1 : 0;
+      const br: 0 | 1 = keysDown.ArrowLeft || keysDown.KeyA ? 1 : 0;
+      const ni = Boolean(
+        keysDown.Space || keysDown.ShiftLeft || keysDown.ShiftRight
+      );
+      pushControlsImmediate(th, br);
+      setThrottleActive(th === 1);
+      setBrakeActive(br === 1);
+      setNitroPedal(ni);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      postToEngine({ type: 'UNLOCK_AUDIO' }, '');
+      const code = e.code;
+      if (
+        code === 'ArrowRight' ||
+        code === 'KeyD' ||
+        code === 'ArrowLeft' ||
+        code === 'KeyA' ||
+        code === 'Space' ||
+        code === 'ShiftLeft' ||
+        code === 'ShiftRight'
+      ) {
+        e.preventDefault();
+        if (!keysDown[code]) {
+          keysDown[code] = true;
+          syncKeys();
+        }
+      } else if (code === 'KeyR' && !e.repeat) {
+        e.preventDefault();
+        handleRestart();
+      } else if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
+        e.preventDefault();
+        handleSetPaused(!isPausedRef.current);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const code = e.code;
+      if (keysDown[code]) {
+        keysDown[code] = false;
+        syncKeys();
+      }
+    };
+
+    const onBlur = () => {
+      Object.keys(keysDown).forEach((k) => {
+        keysDown[k] = false;
+      });
+      pushControlsImmediate(0, 0);
+      setThrottleActive(false);
+      setBrakeActive(false);
+      setNitroPedal(false);
+    };
+
+    const onPointerDown = () => {
+      postToEngine({ type: 'UNLOCK_AUDIO' }, '');
+    };
+
+    window.addEventListener('message', onWindowMessage);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    return () => {
+      window.removeEventListener('message', onWindowMessage);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [
+    handleRestart,
+    handleSetPaused,
+    postToEngine,
+    processEngineMessage,
+    pushControlsImmediate,
+    setNitroPedal,
+  ]);
+
+  const horizontalInset = Math.max(insets.left, insets.right, 12);
+  const bottomInset = Math.max(insets.bottom, 8);
+  const nitroPercent = Math.max(0, Math.min(100, Math.round(uiState.nitroCharge)));
+  const nitroHasCharge = nitroPercent > 0;
+  const nitroFiring = (nitroPressed && nitroHasCharge) || uiState.nitroActive;
 
   return (
-    <View style={styles.container}>
-      <WebView<object>
-        ref={webViewRef}
-        source={{ html: GAME_HTML }}
-        originWhitelist={['*']}
-        style={styles.webview}
-        javaScriptEnabled
-        domStorageEnabled={false}
-        scrollEnabled={false}
-        bounces={false}
-        overScrollMode="never"
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-        setBuiltInZoomControls={false}
-        setDisplayZoomControls={false}
-        androidLayerType="hardware"
-        allowsInlineMediaPlayback
-        mediaPlaybackRequiresUserAction={false}
-        hideKeyboardAccessoryView
-        onMessage={handleWebViewMessage}
-      />
+    <View style={[styles.container, WEB_NO_SELECT_STYLE as object]}>
+      {Platform.OS === 'web' ? (
+        <iframe
+          ref={iframeRef}
+          srcDoc={gameHtml}
+          title="Yoxuş: Qafqaz Rallisi"
+          style={{
+            width: '100%',
+            height: '100%',
+            border: 'none',
+            display: 'block',
+            touchAction: 'none',
+          }}
+        />
+      ) : (
+        <WebView<object>
+          ref={webViewRef}
+          source={{ html: gameHtml }}
+          originWhitelist={['*']}
+          style={styles.webview}
+          javaScriptEnabled
+          domStorageEnabled={false}
+          scrollEnabled={false}
+          bounces={false}
+          overScrollMode="never"
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+          setBuiltInZoomControls={false}
+          setDisplayZoomControls={false}
+          androidLayerType="hardware"
+          allowsInlineMediaPlayback
+          mediaPlaybackRequiresUserAction={false}
+          hideKeyboardAccessoryView
+          onMessage={handleWebViewMessage}
+        />
+      )}
 
-      {/* Real Studio Metal Pedals (Instant Multi-Touch Responder Controls) */}
-      {!uiState.isGameOver ? (
+      {/* Compact Corner Metal Pedals + Optional Manual Çay Nitro Button */}
+      {!uiState.isGameOver && !isPaused ? (
         <View
           pointerEvents="box-none"
           style={[
@@ -476,9 +775,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               paddingHorizontal: horizontalInset,
               paddingBottom: bottomInset,
             },
+            WEB_NO_SELECT_STYLE as object,
           ]}
         >
-          {/* Bottom-Left Metal Brake Pedal: ƏYLƏC */}
+          {/* Bottom-Left Brake Pedal: ƏYLƏC */}
           <View
             accessible
             accessibilityRole="button"
@@ -491,72 +791,105 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             onResponderTerminate={() => setBrakePedal(false)}
             style={[
               styles.pedalHitArea,
-              styles.brakeHitArea,
               brakeActive && styles.pedalPressed,
+              WEB_NO_SELECT_STYLE as object,
             ]}
           >
-            {brakeActive ? (
-              <View pointerEvents="none" style={styles.brakeGlow} />
-            ) : null}
             <Image
               source={UI_ASSETS.pedalBrake}
+              fadeDuration={0}
               resizeMode="contain"
               style={styles.brakePedalImage}
             />
-            <Text
-              style={[
-                styles.pedalCaption,
-                brakeActive && styles.brakeCaptionActive,
-              ]}
-            >
-              ƏYLƏC
-            </Text>
           </View>
 
-          {/* Bottom-Right Metal Gas Pedal: QAZ */}
-          <View
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel="QAZ"
-            onStartShouldSetResponder={() => true}
-            onMoveShouldSetResponder={() => true}
-            onResponderTerminationRequest={() => false}
-            onResponderGrant={() => setThrottlePedal(true)}
-            onResponderRelease={() => setThrottlePedal(false)}
-            onResponderTerminate={() => setThrottlePedal(false)}
-            style={[
-              styles.pedalHitArea,
-              styles.gasHitArea,
-              throttleActive && styles.pedalPressed,
-            ]}
-          >
-            {throttleActive ? (
-              <View pointerEvents="none" style={styles.gasGlow} />
+          {/* Bottom-Right Controls: Optional Manual Çay Nitro + Gas Pedal */}
+          <View pointerEvents="box-none" style={styles.rightControlsGroup}>
+            {profile.settings.manualNitro ? (
+              <View
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel="Çay Nitro"
+                onStartShouldSetResponder={() => true}
+                onMoveShouldSetResponder={() => true}
+                onResponderTerminationRequest={() => false}
+                onResponderGrant={() => setNitroPedal(true)}
+                onResponderRelease={() => setNitroPedal(false)}
+                onResponderTerminate={() => setNitroPedal(false)}
+                style={[
+                  styles.nitroBtnOuter,
+                  !nitroHasCharge && styles.nitroBtnEmpty,
+                  nitroHasCharge && styles.nitroBtnReady,
+                  nitroFiring && styles.nitroBtnFiring,
+                  WEB_NO_SELECT_STYLE as object,
+                ]}
+              >
+                <View style={styles.nitroFillClip}>
+                  <View
+                    style={[
+                      styles.nitroLiquidFill,
+                      {
+                        height: `${nitroPercent}%`,
+                        backgroundColor: nitroFiring
+                          ? 'rgba(251, 146, 60, 0.72)'
+                          : 'rgba(245, 158, 11, 0.44)',
+                      },
+                    ]}
+                  />
+                </View>
+                <Image
+                  source={UI_ASSETS.pickupArmudu}
+                  fadeDuration={0}
+                  resizeMode="contain"
+                  style={styles.nitroIcon}
+                />
+                <View style={styles.nitroBadge}>
+                  <Text style={styles.nitroBadgeText}>
+                    {nitroHasCharge ? `${nitroPercent}%` : 'ÇAY'}
+                  </Text>
+                </View>
+              </View>
             ) : null}
-            <Image
-              source={UI_ASSETS.pedalGas}
-              resizeMode="contain"
-              style={styles.gasPedalImage}
-            />
-            <Text
+
+            {/* Bottom-Right Gas Pedal: QAZ */}
+            <View
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel="QAZ"
+              onStartShouldSetResponder={() => true}
+              onMoveShouldSetResponder={() => true}
+              onResponderTerminationRequest={() => false}
+              onResponderGrant={() => setThrottlePedal(true)}
+              onResponderRelease={() => setThrottlePedal(false)}
+              onResponderTerminate={() => setThrottlePedal(false)}
               style={[
-                styles.pedalCaption,
-                throttleActive && styles.gasCaptionActive,
+                styles.pedalHitArea,
+                throttleActive && styles.pedalPressed,
+                WEB_NO_SELECT_STYLE as object,
               ]}
             >
-              QAZ
-            </Text>
+              <Image
+                source={UI_ASSETS.pedalGas}
+                fadeDuration={0}
+                resizeMode="contain"
+                style={styles.gasPedalImage}
+              />
+            </View>
           </View>
         </View>
       ) : null}
 
-      {/* Top HUD & Game Over Modal */}
       <GameHud
-        uiState={uiState}
+        uiState={{ ...uiState, selectedPlate: profile.selectedPlate }}
+        isPaused={isPaused}
+        coinCombo={coinCombo}
         topInset={insets.top}
         horizontalInset={horizontalInset}
+        onSetPaused={handleSetPaused}
+        onCameraShutter={handleCameraShutter}
         onRestart={handleRestart}
         onOpenGarage={handleOpenGaragePress}
+        onOpenSettings={onOpenSettings}
         onReturnHome={handleReturnHomePress}
         onToggleSound={onToggleSound}
         onToggleDebugFps={handleToggleDebugFps}
@@ -583,70 +916,88 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-end',
   },
+  rightControlsGroup: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+  },
   pedalHitArea: {
     alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingHorizontal: 8,
-    paddingTop: 8,
-    paddingBottom: 2,
-  },
-  brakeHitArea: {
-    minWidth: 138,
-    minHeight: 112,
-  },
-  gasHitArea: {
-    minWidth: 116,
-    minHeight: 134,
+    padding: 4,
+    opacity: 0.88,
   },
   pedalPressed: {
-    transform: [{ scale: 0.92 }, { translateY: 6 }],
-  },
-  brakeGlow: {
-    position: 'absolute',
-    bottom: 14,
-    width: 124,
-    height: 86,
-    borderRadius: 24,
-    backgroundColor: 'rgba(239, 68, 68, 0.34)',
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.9,
-    shadowRadius: 18,
-  },
-  gasGlow: {
-    position: 'absolute',
-    bottom: 14,
-    width: 96,
-    height: 116,
-    borderRadius: 24,
-    backgroundColor: 'rgba(34, 197, 94, 0.34)',
-    shadowColor: '#22C55E',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.9,
-    shadowRadius: 18,
+    opacity: 1,
+    transform: [{ scale: 0.9 }, { translateY: 5 }],
   },
   brakePedalImage: {
-    width: 124,
-    height: 94,
+    width: 108,
+    height: 82,
   },
   gasPedalImage: {
-    width: 94,
-    height: 124,
+    width: 82,
+    height: 108,
   },
-  pedalCaption: {
-    marginTop: -4,
-    color: 'rgba(241, 245, 249, 0.85)',
-    fontSize: 11,
+  nitroBtnOuter: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    marginBottom: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    borderWidth: 2.5,
+    borderColor: 'rgba(148, 163, 184, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 6,
+  },
+  nitroBtnEmpty: {
+    opacity: 0.46,
+  },
+  nitroBtnReady: {
+    opacity: 0.92,
+    borderColor: '#F59E0B',
+  },
+  nitroBtnFiring: {
+    opacity: 1,
+    borderColor: '#FEF08A',
+    backgroundColor: 'rgba(124, 45, 18, 0.9)',
+    transform: [{ scale: 0.92 }],
+  },
+  nitroFillClip: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    bottom: 2,
+    left: 2,
+    borderRadius: 30,
+    overflow: 'hidden',
+    justifyContent: 'flex-end',
+  },
+  nitroLiquidFill: {
+    width: '100%',
+  },
+  nitroIcon: {
+    width: 34,
+    height: 34,
+    marginBottom: 6,
+  },
+  nitroBadge: {
+    position: 'absolute',
+    bottom: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+  },
+  nitroBadgeText: {
+    color: '#FDE68A',
+    fontSize: 9,
     fontWeight: '900',
-    letterSpacing: 1.5,
-    textShadowColor: 'rgba(0, 0, 0, 0.85)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-  brakeCaptionActive: {
-    color: '#FCA5A5',
-  },
-  gasCaptionActive: {
-    color: '#86EFAC',
+    letterSpacing: 0.4,
   },
 });

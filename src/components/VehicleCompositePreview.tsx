@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { UI_ASSETS, VEHICLE_SPRITES } from '../data/assets';
+import { getVehicleById } from '../data/vehicles';
 import type { VehicleId } from '../types/game';
 
 interface VehicleCompositePreviewProps {
@@ -9,26 +10,31 @@ interface VehicleCompositePreviewProps {
   width: number;
   showDriver?: boolean;
   showShadow?: boolean;
+  dimmed?: boolean;
 }
 
 /**
- * Live studio vehicle preview composed from the real chassis, driver, and wheel PNG sprites
- * using pixel-calibrated wheel-arch and driver coordinates.
+ * Live studio vehicle preview composed from real chassis, driver, and wheel PNG sprites
+ * with fadeDuration={0} so there is never a dark flash or floating driver frame.
  */
 export const VehicleCompositePreview: React.FC<VehicleCompositePreviewProps> = ({
   vehicleId,
   width,
   showDriver = true,
   showShadow = false,
+  dimmed = false,
 }) => {
-  const meta = VEHICLE_SPRITES[vehicleId];
+  const meta = VEHICLE_SPRITES[vehicleId] ?? VEHICLE_SPRITES.car_07;
+  const isMotoRider = getVehicleById(vehicleId).riderType === 'moto';
+  const shouldDrawDriver = showDriver && meta.showDriver;
+
   const chassisH = width / meta.aspect;
   const wheelSize = width * meta.wheelWidthFrac;
-  const drvSize = width * meta.drvSizeFrac;
+  const drvW = width * meta.drvSizeFrac;
+  const drvH = isMotoRider ? drvW / (157 / 280) : drvW;
 
-  // Allow headroom above chassis top (e.g. moped rider) and bottom extension for tall wheels (Niva)
-  const drvTopRaw = meta.drvV * chassisH - drvSize * 0.5;
-  const topPad = showDriver && drvTopRaw < 0 ? Math.ceil(-drvTopRaw) + 2 : 0;
+  const drvTopRaw = meta.drvV * chassisH - drvH * 0.5;
+  const topPad = shouldDrawDriver && drvTopRaw < 0 ? Math.ceil(-drvTopRaw) + 2 : 0;
 
   const wheelCenterY = topPad + meta.vWheel * chassisH;
   const wheelBottom = wheelCenterY + wheelSize * 0.5;
@@ -40,46 +46,51 @@ export const VehicleCompositePreview: React.FC<VehicleCompositePreviewProps> = (
   const frontLeft = meta.uFront * width - wheelSize * 0.5;
   const wheelTop = wheelCenterY - wheelSize * 0.5;
 
-  const drvLeft = meta.drvU * width - drvSize * 0.5;
+  const drvLeft = meta.drvU * width - drvW * 0.5;
   const drvTop = topPad + drvTopRaw;
 
   return (
-    <View style={[styles.root, { width, height: containerH }]}>
+    <View
+      style={[
+        styles.root,
+        { width, height: containerH, opacity: dimmed ? 0.52 : 1 },
+      ]}
+    >
       {showShadow ? (
         <View
           style={[
             styles.floorShadow,
             {
-              width: width * 0.88,
-              height: Math.max(10, width * 0.065),
-              left: width * 0.06,
-              top: wheelBottom - Math.max(5, width * 0.032),
-              borderRadius: width * 0.44,
+              width: width * 0.86,
+              height: Math.max(9, width * 0.06),
+              left: width * 0.07,
+              top: wheelBottom - Math.max(4, width * 0.03),
+              borderRadius: width * 0.43,
             },
           ]}
         />
       ) : null}
 
-      {/* 1. Driver inside open cabin window / on moped saddle */}
-      {showDriver ? (
+      {shouldDrawDriver && !isMotoRider ? (
         <Image
           source={UI_ASSETS.driver}
+          fadeDuration={0}
           resizeMode="contain"
           style={[
             styles.layer,
             {
               left: drvLeft,
               top: drvTop,
-              width: drvSize,
-              height: drvSize,
+              width: drvW,
+              height: drvH,
             },
           ]}
         />
       ) : null}
 
-      {/* 2. Chassis sprite with transparent wheel arches */}
       <Image
         source={meta.chassis}
+        fadeDuration={0}
         resizeMode="contain"
         style={[
           styles.layer,
@@ -92,9 +103,9 @@ export const VehicleCompositePreview: React.FC<VehicleCompositePreviewProps> = (
         ]}
       />
 
-      {/* 3. Rear & Front Wheel sprites tucked cleanly into wheel arches */}
       <Image
         source={meta.wheel}
+        fadeDuration={0}
         resizeMode="contain"
         style={[
           styles.layer,
@@ -108,6 +119,7 @@ export const VehicleCompositePreview: React.FC<VehicleCompositePreviewProps> = (
       />
       <Image
         source={meta.wheel}
+        fadeDuration={0}
         resizeMode="contain"
         style={[
           styles.layer,
@@ -119,6 +131,23 @@ export const VehicleCompositePreview: React.FC<VehicleCompositePreviewProps> = (
           },
         ]}
       />
+
+      {shouldDrawDriver && isMotoRider ? (
+        <Image
+          source={UI_ASSETS.driverMoto}
+          fadeDuration={0}
+          resizeMode="contain"
+          style={[
+            styles.layer,
+            {
+              left: drvLeft,
+              top: drvTop,
+              width: drvW,
+              height: drvH,
+            },
+          ]}
+        />
+      ) : null}
     </View>
   );
 };
@@ -132,6 +161,6 @@ const styles = StyleSheet.create({
   },
   floorShadow: {
     position: 'absolute',
-    backgroundColor: 'rgba(0, 0, 0, 0.52)',
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
   },
 });

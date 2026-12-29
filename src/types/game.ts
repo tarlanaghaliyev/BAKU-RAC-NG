@@ -1,15 +1,41 @@
 /**
- * Shared TypeScript interfaces for "Yoxuş" (Phase 3B: 4 Baku Vehicles, 4 Baku Maps,
- * Custom Azerbaijani License Plates, Offline Procedural Web Audio, and Audit Fixes).
+ * Shared TypeScript interfaces for "Yoxuş: Qafqaz Rallisi" (Master Studio Pack:
+ * 17 Vehicles, 9 Azerbaijan Maps, Passive Bonuses, Real CC0 Web Audio,
+ * Adaptive FPS Canvas 2D, Swipeable Garage, and Settings).
  */
 
-export type VehicleId = 'vaz07' | 'niva4x4' | 'baku_taxi' | 'courier_moped';
-export type MapId = 'dagustu_park' | 'baku_bulvar' | 'iceriseher' | 'qobustan';
-export type LicensePlateId =
-  | '10-YX-007'
-  | '90-BK-999'
-  | '99-AZ-010'
-  | '77-XZ-777';
+export type VehicleId =
+  | 'car_07'
+  | 'car_niva'
+  | 'car_taksi'
+  | 'car_moped'
+  | 'car_06'
+  | 'car_astra'
+  | 'car_elantra'
+  | 'car_cruze'
+  | 'car_prius'
+  | 'car_e220'
+  | 'car_sorento'
+  | 'car_truck_village'
+  | 'car_bakubus'
+  | 'car_buggy'
+  | 'car_supra'
+  | 'car_m4'
+  | 'car_gclass';
+
+export type MapId =
+  | 'map_bulvar'
+  | 'map_dagustu'
+  | 'map_icherisheher'
+  | 'map_gobustan'
+  | 'map_shahdag'
+  | 'map_night_f1'
+  | 'map_xinaliq'
+  | 'map_lenkeran'
+  | 'map_sheki';
+
+/** Azerbaijani license plate string formatted as "XX-YY-ZZZ" (e.g. "99-AZ-010"). */
+export type LicensePlateId = string;
 
 export type UpgradeKey = 'engine' | 'suspension' | 'tires' | 'fuel';
 
@@ -18,6 +44,25 @@ export interface VehicleUpgrades {
   suspension: number; // 1..10 (Asqı)
   tires: number;      // 1..10 (Təkər)
   fuel: number;       // 1..10 (Çən)
+}
+
+export interface VehiclePassiveBonus {
+  /** Short badge shown in Garage carousel & HUD */
+  label: string;
+  /** Wheelie stunt coin multiplier (e.g. 2 for car_07 & car_06) */
+  wheelieCoinMultiplier?: number;
+  /** Fraction of mud/snow grip penalty eliminated (0..1; 1 = full immunity) */
+  mudSnowGripBonus?: number;
+  /** Full immunity to mud/snow traction loss */
+  mudSnowImmunity?: boolean;
+  /** Extra coin pickup radius & magnet pull (e.g. 0.15 for car_taksi) */
+  coinMagnetBonus?: number;
+  /** Fuel burn multiplier (e.g. 0.60 for car_prius = -40% fuel burn) */
+  fuelBurnMultiplier?: number;
+  /** Armudu Nitro duration multiplier (e.g. 1.30 for car_supra & car_m4) */
+  nitroDurationMultiplier?: number;
+  /** General coin value multiplier (e.g. 1.35 for car_bakubus) */
+  coinValueMultiplier?: number;
 }
 
 export interface VehicleBaseStats {
@@ -52,11 +97,20 @@ export interface VehicleBaseStats {
 }
 
 export interface VehicleDisplayRatings {
-  /** Visual 0..100 stat bar ratings for the Garage preview */
   speed: number;
   torque: number;
   stability: number;
 }
+
+export type RiderType = 'car' | 'moto';
+
+export type GaugeStyle =
+  | 'classic_retro'
+  | 'sport_carbon'
+  | 'luxury_silver'
+  | 'hybrid_eco'
+  | 'moto_retro'
+  | 'commercial_diesel';
 
 export interface VehicleDefinition {
   id: VehicleId;
@@ -67,9 +121,15 @@ export interface VehicleDefinition {
   drivetrainLabel: string;
   accentColor: string;
   swatchColor: string;
+  riderType?: RiderType;
+  gaugeStyle: GaugeStyle;
+  passiveBonus: VehiclePassiveBonus;
   ratings: VehicleDisplayRatings;
   baseStats: VehicleBaseStats;
 }
+
+export type MapSurfaceType = 'asphalt' | 'cobble' | 'dirt' | 'mud' | 'snow' | 'f1';
+export type MapWeatherType = 'none' | 'snow' | 'rain' | 'fog' | 'neon';
 
 export interface MapDefinition {
   id: MapId;
@@ -79,27 +139,66 @@ export interface MapDefinition {
   unlockCost: number;
   accentColor: string;
   badgeText: string;
+  surfaceType: MapSurfaceType;
+  weather: MapWeatherType;
+  isCoastal: boolean;
+  isDaylightCycle: boolean;
+  hasBridges: boolean;
+  hasRadarCameras: boolean;
   hasXezriWind: boolean;
   hasMudPatches: boolean;
+  hasSnowPatches: boolean;
+  hasSpeedBumps: boolean;
+  hasCobbleBumps: boolean;
+  /** Keys from WORLD_ART_DATA to inject for this map only (lightweight WebView payload) */
+  landmarkKeys: string[];
+  propKeys: string[];
+  /** Visual road palette tuned to match the map's painted background */
+  roadTopColor: string;
+  roadBodyColor: string;
+  subsoilTopColor: string;
+  subsoilBotColor: string;
+  horizonFogColor: string;
 }
 
-/** Resolved runtime physics/visual/audio configuration passed to WebView on run start. */
+/** Resolved runtime physics/visual/audio configuration passed into the WebView builder. */
 export interface RunSimulationConfig {
   vehicleId: VehicleId;
+  riderType: RiderType;
+  gaugeStyle: GaugeStyle;
   mapId: MapId;
   licensePlate: LicensePlateId;
-  soundMuted: boolean;
+  bestDistance: number;
+  soundEnabled: boolean;
+  musicWindEnabled: boolean;
+  manualNitro: boolean;
   upgrades: VehicleUpgrades;
   stats: VehicleBaseStats;
+  passiveBonus: VehiclePassiveBonus;
+  surfaceType: MapSurfaceType;
+  weather: MapWeatherType;
+  isCoastal: boolean;
+  isDaylightCycle: boolean;
+  hasBridges: boolean;
+  hasRadarCameras: boolean;
   hasXezriWind: boolean;
   hasMudPatches: boolean;
+  hasSnowPatches: boolean;
+  hasSpeedBumps: boolean;
+  hasCobbleBumps: boolean;
+  landmarkKeys: string[];
+  propKeys: string[];
+  roadTopColor: string;
+  roadBodyColor: string;
+  subsoilTopColor: string;
+  subsoilBotColor: string;
+  horizonFogColor: string;
 }
 
 export type GameOverReason = 'CRASH' | 'OUT_OF_FUEL';
 export type StuntKind = 'SALTO' | 'TEKER' | 'HAVA';
 export type WindPhase = 'CALM' | 'WARNING' | 'GUST';
 
-/** Throttled (~10 Hz) telemetry snapshot sent from the WebView simulation to React Native. */
 export interface HudTelemetry {
   distance: number;
   maxDistance: number;
@@ -108,21 +207,23 @@ export interface HudTelemetry {
   runCoins: number;
   isAirborne: boolean;
   turboRemaining: number;
+  nitroCharge: number;
+  nitroActive: boolean;
   windPhase: WindPhase;
   windStrength: number;
   inMud: boolean;
+  inSnow: boolean;
   fps: number;
 }
 
-/** Immediate event payload when a run ends via roof crash or fuel depletion. */
 export interface GameOverPayload {
   reason: GameOverReason;
   distance: number;
   maxDistance: number;
   runCoins: number;
+  snapshotUri?: string;
 }
 
-/** Immediate pickup event for responsive haptics and instant HUD feedback. */
 export type PickupPayload =
   | {
       kind: 'COIN';
@@ -138,11 +239,11 @@ export type PickupPayload =
   | {
       kind: 'TURBO';
       duration: number;
+      nitroCharge: number;
       runCoins: number;
       fuel: number;
     };
 
-/** Immediate stunt award event for haptics and coin sync. */
 export interface StuntPayload {
   stunt: StuntKind;
   bonus: number;
@@ -150,32 +251,56 @@ export interface StuntPayload {
   runCoins: number;
 }
 
-/** Discriminated union of all messages sent from WebView -> React Native via postMessage. */
-export type WebViewToRNMessage =
-  | {
-      type: 'READY';
-    }
-  | {
-      type: 'HUD_UPDATE';
-      payload: HudTelemetry;
-    }
-  | {
-      type: 'PICKUP';
-      payload: PickupPayload;
-    }
-  | {
-      type: 'STUNT';
-      payload: StuntPayload;
-    }
-  | {
-      type: 'GAME_OVER';
-      payload: GameOverPayload;
-    };
+export interface RadarPayload {
+  speedKmh: number;
+  bonus: number;
+  runCoins: number;
+}
 
-/** Control state maintained on the React Native side and pushed immediately via injectJavaScript. */
+export interface MilestonePayload {
+  distance: number;
+  bonus: number;
+  runCoins: number;
+}
+
+export type WebViewToRNMessage =
+  | { type: 'READY' }
+  | { type: 'HUD_UPDATE'; payload: HudTelemetry }
+  | { type: 'PICKUP'; payload: PickupPayload }
+  | { type: 'STUNT'; payload: StuntPayload }
+  | { type: 'RADAR'; payload: RadarPayload }
+  | { type: 'MILESTONE'; payload: MilestonePayload }
+  | { type: 'GAME_OVER'; payload: GameOverPayload }
+  | { type: 'KEY_ACTION'; payload: { action: 'RESTART' | 'PAUSE_TOGGLE' } };
+
 export interface VehicleControlInput {
   throttle: 0 | 1;
   brake: 0 | 1;
+}
+
+export interface AppSettings {
+  soundEnabled: boolean;
+  musicWindEnabled: boolean;
+  hapticsEnabled: boolean;
+  manualNitro: boolean;
+}
+
+export type DailyTaskKind = 'distance' | 'flips' | 'radars';
+
+export interface DailyTaskItem {
+  id: string;
+  kind: DailyTaskKind;
+  title: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  claimed: boolean;
+}
+
+export interface DailyTasksState {
+  dateKey: string;
+  tasks: DailyTaskItem[];
+  chestClaimed: boolean;
 }
 
 /** Persistent player profile saved in AsyncStorage across sessions. */
@@ -184,7 +309,10 @@ export interface SavedProfile {
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;
-  soundMuted: boolean;
+  settings: AppSettings;
+  dailyTasks: DailyTasksState;
+  lastDailyClaimDate: string | null;
+  dailyStreak: number;
   unlockedVehicles: VehicleId[];
   unlockedMaps: MapId[];
   bestDistanceByMap: Record<MapId, number>;
@@ -197,6 +325,7 @@ export interface GameUiState {
   isGameOver: boolean;
   gameOverReason: GameOverReason | null;
   isNewRecord: boolean;
+  snapshotUri: string | null;
   distance: number;
   bestDistance: number;
   speed: number;
@@ -205,10 +334,13 @@ export interface GameUiState {
   totalCoins: number;
   isAirborne: boolean;
   turboRemaining: number;
+  nitroCharge: number;
+  nitroActive: boolean;
   windPhase: WindPhase;
   windStrength: number;
   inMud: boolean;
-  soundMuted: boolean;
+  inSnow: boolean;
+  soundEnabled: boolean;
   selectedPlate: LicensePlateId;
   activeVehicleName: string;
   activeMapName: string;

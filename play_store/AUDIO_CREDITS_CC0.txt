@@ -1,0 +1,28 @@
+YOXUŞ: QAFQAZ RALLİSİ (com.yoxus.rally) — REAL AUDIO CC0 LICENSES & CREDITS
+=========================================================================
+All real-world vehicle & environment audio samples in this pack are 100% CC0
+(Creative Commons Zero / Public Domain Dedication) — free for commercial use
+on Google Play with zero royalties or copyright restrictions.
+
+1. BigSoundBank (Joseph Sardin — CC0 Public Domain, https://bigsoundbank.com):
+   - #0189 Car, Starting and Departure (Citroen Saxo 1.1L) -> engine_07.wav
+   - #0896 Ford Courier Engine -> engine_niva.wav
+   - #0966 Small gasoline engine (Peugeot 107 1.0L) -> engine_taksi.wav, engine_hybrid_eco.wav
+   - #0281 Motorcycle -> engine_moped.wav
+   - #0967 Big diesel engine (Kia Carnival 2.9L Diesel) -> engine_diesel_lux.wav
+   - #1145 Truck engine (Iveco Daily 3.0L HPI Diesel) -> engine_heavy_diesel.wav
+   - #0534 AC Cobra 427 V8 Engine -> engine_v8_muscle.wav
+   - #2369 Screeching tires #2 -> sfx_tire_skid.mp3
+
+2. OpenGameArt (domasx2 — CC0 1.0 Public Domain):
+   - Racing car engine sound loops (loop_1_0.wav, loop_3_0.wav)
+     https://opengameart.org/content/racing-car-engine-sound-loops
+     -> engine_sport_turbo.wav, engine_buggy.wav
+
+3. Freesound (CC0 1.0 Public Domain):
+   - #147777 Desert Wind (inchadney) -> sfx_wind_xezri.wav
+   - #251661 Tires on Gravel Road 1 -> sfx_tires_gravel.wav
+
+4. Arcade One-Shot SFX (Custom synthesized CC0 for Yoxuş):
+   - sfx_coin.mp3, sfx_fuel.mp3, sfx_tea_turbo.mp3, sfx_flip.mp3,
+     sfx_bump.mp3, sfx_crash.mp3, sfx_upgrade.mp3, sfx_ui_click.mp3

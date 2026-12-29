@@ -1,10 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MAPS } from '../data/maps';
 import {
   DEFAULT_UPGRADES,
   LICENSE_PLATES,
   MAX_UPGRADE_LEVEL,
+  VEHICLES,
 } from '../data/vehicles';
 import type {
+  AppSettings,
+  DailyTaskItem,
+  DailyTasksState,
   LicensePlateId,
   MapId,
   SavedProfile,
@@ -12,44 +17,149 @@ import type {
   VehicleUpgrades,
 } from '../types/game';
 
-const STORAGE_KEY_PROFILE_V3 = '@yoxus:profile_v3';
-const LEGACY_STORAGE_KEY_V2 = '@yoxus:progress_v2';
+const STORAGE_KEY_PROFILE_V4 = '@yoxus:profile_v4';
+const LEGACY_STORAGE_KEY_V3 = '@yoxus:profile_v3';
 
-const VALID_VEHICLES: VehicleId[] = [
-  'vaz07',
-  'niva4x4',
-  'baku_taxi',
-  'courier_moped',
-];
+const VALID_VEHICLES: VehicleId[] = VEHICLES.map((v) => v.id);
+const VALID_MAPS: MapId[] = MAPS.map((m) => m.id);
 
-const VALID_MAPS: MapId[] = [
-  'dagustu_park',
-  'baku_bulvar',
-  'iceriseher',
-  'qobustan',
-];
+const LEGACY_VEHICLE_MAP: Record<string, VehicleId> = {
+  vaz07: 'car_07',
+  niva4x4: 'car_niva',
+  baku_taxi: 'car_taksi',
+  courier_moped: 'car_moped',
+};
+
+const LEGACY_MAP_MAP: Record<string, MapId> = {
+  dagustu_park: 'map_dagustu',
+  baku_bulvar: 'map_bulvar',
+  iceriseher: 'map_icherisheher',
+  qobustan: 'map_gobustan',
+};
+
+function mapVehicleId(id: string): VehicleId | null {
+  if (VALID_VEHICLES.includes(id as VehicleId)) return id as VehicleId;
+  return LEGACY_VEHICLE_MAP[id] ?? null;
+}
+
+function mapMapId(id: string): MapId | null {
+  if (VALID_MAPS.includes(id as MapId)) return id as MapId;
+  return LEGACY_MAP_MAP[id] ?? null;
+}
+
+export const DAILY_LOGIN_REWARDS = [500, 750, 1200, 1500, 2000, 3000, 5000] as const;
+
+export function getTodayDateKey(): string {
+  return getDateKeyOffset(0);
+}
+
+export function getDateKeyOffset(dayOffset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + dayOffset);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export interface DailyLoginStatus {
+  canClaim: boolean;
+  claimedToday: boolean;
+  /** 1..7 day index of the next claimable (or today's claimed) reward */
+  activeDay: number;
+  rewardCoins: number;
+}
+
+export function getDailyLoginStatus(profile: SavedProfile): DailyLoginStatus {
+  const today = getTodayDateKey();
+  const yesterday = getDateKeyOffset(-1);
+  const streak = Math.max(0, Math.min(7, Math.floor(profile.dailyStreak || 0)));
+
+  if (profile.lastDailyClaimDate === today) {
+    const claimedDay = Math.max(1, streak || 1);
+    return {
+      canClaim: false,
+      claimedToday: true,
+      activeDay: claimedDay,
+      rewardCoins: DAILY_LOGIN_REWARDS[claimedDay - 1],
+    };
+  }
+
+  const nextDay =
+    profile.lastDailyClaimDate === yesterday && streak >= 1 && streak < 7
+      ? streak + 1
+      : 1;
+
+  return {
+    canClaim: true,
+    claimedToday: false,
+    activeDay: nextDay,
+    rewardCoins: DAILY_LOGIN_REWARDS[nextDay - 1],
+  };
+}
+
+export function createDailyTasksForDate(dateKey: string): DailyTasksState {
+  const tasks: DailyTaskItem[] = [
+    {
+      id: 'daily_dist_500',
+      kind: 'distance',
+      title: '500m sür',
+      target: 500,
+      progress: 0,
+      rewardCoins: 250,
+      claimed: false,
+    },
+    {
+      id: 'daily_flips_3',
+      kind: 'flips',
+      title: '3 salto vur',
+      target: 3,
+      progress: 0,
+      rewardCoins: 350,
+      claimed: false,
+    },
+    {
+      id: 'daily_radar_2',
+      kind: 'radars',
+      title: '2 radar keç',
+      target: 2,
+      progress: 0,
+      rewardCoins: 300,
+      claimed: false,
+    },
+  ];
+  return { dateKey, tasks, chestClaimed: false };
+}
+
+export function createDefaultSettings(): AppSettings {
+  return {
+    soundEnabled: true,
+    musicWindEnabled: true,
+    hapticsEnabled: true,
+    manualNitro: true,
+  };
+}
 
 export function createDefaultProfile(): SavedProfile {
+  const bestDistanceByMap = {} as Record<MapId, number>;
+  for (const m of VALID_MAPS) bestDistanceByMap[m] = 0;
+
+  const upgradesByVehicle = {} as Record<VehicleId, VehicleUpgrades>;
+  for (const v of VALID_VEHICLES) upgradesByVehicle[v] = { ...DEFAULT_UPGRADES };
+
   return {
     totalCoins: 0,
-    selectedVehicleId: 'vaz07',
-    selectedMapId: 'dagustu_park',
+    selectedVehicleId: 'car_07',
+    selectedMapId: 'map_bulvar',
     selectedPlate: '10-YX-007',
-    soundMuted: false,
-    unlockedVehicles: ['vaz07'],
-    unlockedMaps: ['dagustu_park'],
-    bestDistanceByMap: {
-      dagustu_park: 0,
-      baku_bulvar: 0,
-      iceriseher: 0,
-      qobustan: 0,
-    },
-    upgradesByVehicle: {
-      vaz07: { ...DEFAULT_UPGRADES },
-      niva4x4: { ...DEFAULT_UPGRADES },
-      baku_taxi: { ...DEFAULT_UPGRADES },
-      courier_moped: { ...DEFAULT_UPGRADES },
-    },
+    settings: createDefaultSettings(),
+    dailyTasks: createDailyTasksForDate(getTodayDateKey()),
+    lastDailyClaimDate: null,
+    dailyStreak: 0,
+    unlockedVehicles: ['car_07'],
+    unlockedMaps: ['map_bulvar'],
+    bestDistanceByMap,
+    upgradesByVehicle,
   };
 }
 
@@ -58,7 +168,9 @@ function clampLevel(v: unknown): number {
   return Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.floor(v)));
 }
 
-function sanitizeUpgrades(raw: Partial<VehicleUpgrades> | undefined): VehicleUpgrades {
+function sanitizeUpgrades(
+  raw: Partial<VehicleUpgrades> | undefined
+): VehicleUpgrades {
   return {
     engine: clampLevel(raw?.engine),
     suspension: clampLevel(raw?.suspension),
@@ -73,73 +185,145 @@ function sanitizeDist(v: unknown): number {
     : 0;
 }
 
-function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
+function sanitizeDailyTasks(raw: DailyTasksState | undefined): DailyTasksState {
+  const today = getTodayDateKey();
+  if (!raw || raw.dateKey !== today || !Array.isArray(raw.tasks) || raw.tasks.length !== 3) {
+    return createDailyTasksForDate(today);
+  }
+  const base = createDailyTasksForDate(today);
+  return {
+    dateKey: today,
+    chestClaimed: Boolean(raw.chestClaimed),
+    tasks: base.tasks.map((defTask, idx) => {
+      const saved = raw.tasks[idx];
+      if (!saved || saved.id !== defTask.id) return defTask;
+      return {
+        ...defTask,
+        progress: Math.min(defTask.target, sanitizeDist(saved.progress)),
+        claimed: Boolean(saved.claimed),
+      };
+    }),
+  };
+}
+
+interface RawSavedProfile extends Partial<SavedProfile> {
+  soundMuted?: boolean;
+}
+
+function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
   const def = createDefaultProfile();
 
-  const unlockedVehicles: VehicleId[] = Array.isArray(raw.unlockedVehicles)
-    ? Array.from(
-        new Set<VehicleId>([
-          'vaz07',
-          ...raw.unlockedVehicles.filter((v): v is VehicleId =>
-            VALID_VEHICLES.includes(v as VehicleId)
-          ),
-        ])
-      )
-    : def.unlockedVehicles;
+  const unlockedVehiclesSet = new Set<VehicleId>(['car_07']);
+  if (Array.isArray(raw.unlockedVehicles)) {
+    for (const item of raw.unlockedVehicles) {
+      const mapped = mapVehicleId(String(item));
+      if (mapped) unlockedVehiclesSet.add(mapped);
+    }
+  }
+  const unlockedVehicles = Array.from(unlockedVehiclesSet);
 
-  const unlockedMaps: MapId[] = Array.isArray(raw.unlockedMaps)
-    ? Array.from(
-        new Set<MapId>([
-          'dagustu_park',
-          ...raw.unlockedMaps.filter((m): m is MapId =>
-            VALID_MAPS.includes(m as MapId)
-          ),
-        ])
-      )
-    : def.unlockedMaps;
+  const unlockedMapsSet = new Set<MapId>(['map_bulvar']);
+  if (Array.isArray(raw.unlockedMaps)) {
+    for (const item of raw.unlockedMaps) {
+      const mapped = mapMapId(String(item));
+      if (mapped) unlockedMapsSet.add(mapped);
+    }
+  }
+  const unlockedMaps = Array.from(unlockedMapsSet);
 
+  const mappedSelectedVeh = raw.selectedVehicleId
+    ? mapVehicleId(String(raw.selectedVehicleId))
+    : null;
   const selectedVehicleId: VehicleId =
-    raw.selectedVehicleId && unlockedVehicles.includes(raw.selectedVehicleId)
-      ? raw.selectedVehicleId
-      : 'vaz07';
+    mappedSelectedVeh && unlockedVehicles.includes(mappedSelectedVeh)
+      ? mappedSelectedVeh
+      : 'car_07';
 
+  const mappedSelectedMap = raw.selectedMapId
+    ? mapMapId(String(raw.selectedMapId))
+    : null;
   const selectedMapId: MapId =
-    raw.selectedMapId && unlockedMaps.includes(raw.selectedMapId)
-      ? raw.selectedMapId
-      : 'dagustu_park';
+    mappedSelectedMap && unlockedMaps.includes(mappedSelectedMap)
+      ? mappedSelectedMap
+      : 'map_bulvar';
 
+  const rawPlate =
+    typeof raw.selectedPlate === 'string'
+      ? raw.selectedPlate.trim().toUpperCase()
+      : '';
   const selectedPlate: LicensePlateId =
-    raw.selectedPlate && LICENSE_PLATES.includes(raw.selectedPlate)
-      ? raw.selectedPlate
+    /^\d{2}-[A-Z]{2}-\d{3}$/.test(rawPlate) || LICENSE_PLATES.includes(rawPlate)
+      ? rawPlate
       : '10-YX-007';
 
-  const soundMuted = typeof raw.soundMuted === 'boolean' ? raw.soundMuted : false;
-
-  const bestMapRaw: Partial<Record<MapId, number>> = raw.bestDistanceByMap ?? {};
-  const bestDistanceByMap: Record<MapId, number> = {
-    dagustu_park: sanitizeDist(bestMapRaw.dagustu_park),
-    baku_bulvar: sanitizeDist(bestMapRaw.baku_bulvar),
-    iceriseher: sanitizeDist(bestMapRaw.iceriseher),
-    qobustan: sanitizeDist(bestMapRaw.qobustan),
+  const rawSettings = raw.settings as Partial<AppSettings> | undefined;
+  const legacySoundEnabled =
+    typeof raw.soundMuted === 'boolean' ? !raw.soundMuted : true;
+  const settings: AppSettings = {
+    soundEnabled:
+      typeof rawSettings?.soundEnabled === 'boolean'
+        ? rawSettings.soundEnabled
+        : legacySoundEnabled,
+    musicWindEnabled:
+      typeof rawSettings?.musicWindEnabled === 'boolean'
+        ? rawSettings.musicWindEnabled
+        : true,
+    hapticsEnabled:
+      typeof rawSettings?.hapticsEnabled === 'boolean'
+        ? rawSettings.hapticsEnabled
+        : true,
+    manualNitro:
+      typeof rawSettings?.manualNitro === 'boolean'
+        ? rawSettings.manualNitro
+        : true,
   };
 
-  const upgradesRaw: Partial<Record<VehicleId, Partial<VehicleUpgrades>>> =
-    raw.upgradesByVehicle ?? {};
-  const upgradesByVehicle: Record<VehicleId, VehicleUpgrades> = {
-    vaz07: sanitizeUpgrades(upgradesRaw.vaz07),
-    niva4x4: sanitizeUpgrades(upgradesRaw.niva4x4),
-    baku_taxi: sanitizeUpgrades(upgradesRaw.baku_taxi),
-    courier_moped: sanitizeUpgrades(upgradesRaw.courier_moped),
-  };
+  const bestDistanceByMap = { ...def.bestDistanceByMap };
+  const rawBest = raw.bestDistanceByMap as Record<string, unknown> | undefined;
+  if (rawBest && typeof rawBest === 'object') {
+    for (const [k, v] of Object.entries(rawBest)) {
+      const mapped = mapMapId(k);
+      if (mapped) {
+        bestDistanceByMap[mapped] = Math.max(
+          bestDistanceByMap[mapped],
+          sanitizeDist(v)
+        );
+      }
+    }
+  }
 
-  const totalCoins = sanitizeDist(raw.totalCoins);
+  const upgradesByVehicle = { ...def.upgradesByVehicle };
+  const rawUpgrades = raw.upgradesByVehicle as
+    | Record<string, Partial<VehicleUpgrades>>
+    | undefined;
+  if (rawUpgrades && typeof rawUpgrades === 'object') {
+    for (const [k, v] of Object.entries(rawUpgrades)) {
+      const mapped = mapVehicleId(k);
+      if (mapped) {
+        upgradesByVehicle[mapped] = sanitizeUpgrades(v);
+      }
+    }
+  }
+
+  const lastDailyClaimDate =
+    typeof raw.lastDailyClaimDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(raw.lastDailyClaimDate)
+      ? raw.lastDailyClaimDate
+      : null;
+  const dailyStreak =
+    typeof raw.dailyStreak === 'number' && Number.isFinite(raw.dailyStreak)
+      ? Math.max(0, Math.min(7, Math.floor(raw.dailyStreak)))
+      : 0;
 
   return {
-    totalCoins,
+    totalCoins: sanitizeDist(raw.totalCoins),
     selectedVehicleId,
     selectedMapId,
     selectedPlate,
-    soundMuted,
+    settings,
+    dailyTasks: sanitizeDailyTasks(raw.dailyTasks),
+    lastDailyClaimDate,
+    dailyStreak,
     unlockedVehicles,
     unlockedMaps,
     bestDistanceByMap,
@@ -147,32 +331,20 @@ function sanitizeProfile(raw: Partial<SavedProfile>): SavedProfile {
   };
 }
 
-/**
- * Load full player profile from AsyncStorage, preserving Phase 2/3A progress seamlessly.
- */
 export async function loadSavedProfile(): Promise<SavedProfile> {
   try {
-    const rawV3 = await AsyncStorage.getItem(STORAGE_KEY_PROFILE_V3);
-    if (rawV3) {
-      return sanitizeProfile(JSON.parse(rawV3) as Partial<SavedProfile>);
+    const rawV4 = await AsyncStorage.getItem(STORAGE_KEY_PROFILE_V4);
+    if (rawV4) {
+      return sanitizeProfile(JSON.parse(rawV4) as RawSavedProfile);
     }
 
-    const rawV2 = await AsyncStorage.getItem(LEGACY_STORAGE_KEY_V2);
-    if (rawV2) {
-      const legacy = JSON.parse(rawV2) as {
-        totalCoins?: number;
-        bestDistance?: number;
-      };
-      const migrated = sanitizeProfile({
-        totalCoins: legacy.totalCoins ?? 0,
-        bestDistanceByMap: {
-          dagustu_park: legacy.bestDistance ?? 0,
-          baku_bulvar: 0,
-          iceriseher: 0,
-          qobustan: 0,
-        },
-      });
-      await AsyncStorage.setItem(STORAGE_KEY_PROFILE_V3, JSON.stringify(migrated));
+    const rawV3 = await AsyncStorage.getItem(LEGACY_STORAGE_KEY_V3);
+    if (rawV3) {
+      const migrated = sanitizeProfile(JSON.parse(rawV3) as RawSavedProfile);
+      await AsyncStorage.setItem(
+        STORAGE_KEY_PROFILE_V4,
+        JSON.stringify(migrated)
+      );
       return migrated;
     }
 
@@ -182,14 +354,25 @@ export async function loadSavedProfile(): Promise<SavedProfile> {
   }
 }
 
-/**
- * Persist full player profile to AsyncStorage.
- */
 export async function saveProfile(profile: SavedProfile): Promise<void> {
   try {
     const sanitized = sanitizeProfile(profile);
-    await AsyncStorage.setItem(STORAGE_KEY_PROFILE_V3, JSON.stringify(sanitized));
+    await AsyncStorage.setItem(
+      STORAGE_KEY_PROFILE_V4,
+      JSON.stringify(sanitized)
+    );
   } catch {
-    // Never interrupt gameplay on storage I/O error
+    // Ignore storage I/O errors during gameplay
   }
+}
+
+export async function resetSavedProfile(): Promise<SavedProfile> {
+  const fresh = createDefaultProfile();
+  try {
+    await AsyncStorage.setItem(STORAGE_KEY_PROFILE_V4, JSON.stringify(fresh));
+    await AsyncStorage.removeItem(LEGACY_STORAGE_KEY_V3);
+  } catch {
+    // Ignore
+  }
+  return fresh;
 }

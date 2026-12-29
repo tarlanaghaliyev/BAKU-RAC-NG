@@ -13,28 +13,37 @@ import { AzLicensePlateBadge } from './AzLicensePlateBadge';
 
 interface GameHudProps {
   uiState: GameUiState;
+  isPaused: boolean;
+  coinCombo: number;
   topInset: number;
   horizontalInset: number;
+  onSetPaused: (paused: boolean) => void;
+  onCameraShutter: () => void;
   onRestart: () => void;
   onOpenGarage: () => void;
+  onOpenSettings: () => void;
   onReturnHome: () => void;
   onToggleSound: () => void;
   onToggleDebugFps: () => void;
 }
 
 /**
- * Azerbaijani HUD overlay & Game Over modal.
- * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter with pickup_coin sprite
- * - Top-center: Distance (m), Record, + live ÇAY TURBO / XƏZRİ / PALÇIQ badges
- * - Top-right: Speed (km/saat), Qaraj, Sound Mute/Unmute (🔊/🔇), FPS toggle, Restart
- * - Game Over modal: AZ license plate badge, cleanly aligned stats, Ana Menyu, Qaraj & Yenidən başla
+ * Clean Premium Azerbaijani HUD overlay, Pause modal & Game Over modal.
+ * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter + rolling Coin Combo badge (+25/+50/+100), with weather pills below
+ * - Top-center: Distance (m), Record, + active ÇAY TURBO pill
+ * - Top-right: Minimalist Camera (📷) + Pause (⏸) buttons (Qaraj, FPS, Ayarlar, Səs live inside Pause modal)
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
+  isPaused,
+  coinCombo,
   topInset,
   horizontalInset,
+  onSetPaused,
+  onCameraShutter,
   onRestart,
   onOpenGarage,
+  onOpenSettings,
   onReturnHome,
   onToggleSound,
   onToggleDebugFps,
@@ -44,6 +53,18 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const isLowFuel = uiState.fuel < 25 && !uiState.isGameOver;
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const comboScale = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (coinCombo <= 0) return;
+    comboScale.setValue(1.26);
+    Animated.spring(comboScale, {
+      toValue: 1,
+      friction: 5,
+      tension: 180,
+      useNativeDriver: true,
+    }).start();
+  }, [coinCombo, comboScale]);
 
   useEffect(() => {
     if (!isLowFuel) {
@@ -93,45 +114,90 @@ export const GameHud: React.FC<GameHudProps> = ({
           },
         ]}
       >
-        {/* TOP-LEFT: Fuel Gauge + Coin Counter */}
-        <View pointerEvents="box-none" style={styles.leftZone}>
-          <Animated.View
-            style={[
-              styles.fuelCard,
-              isLowFuel && styles.fuelCardLow,
-              isLowFuel && { opacity: pulseAnim },
-            ]}
-          >
-            <View style={styles.fuelHeaderRow}>
-              <Text style={[styles.fuelLabel, isLowFuel && styles.fuelLabelLow]}>
-                {isLowFuel ? 'AZ BENZİN!' : 'BENZİN'}
-              </Text>
-              <Text style={styles.fuelPercentText}>{clampedFuel}%</Text>
-            </View>
-            <View style={styles.fuelTrack}>
-              <View
-                style={[
-                  styles.fuelFill,
-                  {
-                    width: `${clampedFuel}%`,
-                    backgroundColor: fuelFillColor,
-                  },
-                ]}
-              />
-            </View>
-          </Animated.View>
+        {/* TOP-LEFT: Fuel Gauge + Coin Counter + Rolling Coin Combo, with Weather Pills below */}
+        <View pointerEvents="box-none" style={styles.leftZoneCol}>
+          <View pointerEvents="box-none" style={styles.leftZone}>
+            <Animated.View
+              style={[
+                styles.fuelCard,
+                isLowFuel && styles.fuelCardLow,
+                isLowFuel && { opacity: pulseAnim },
+              ]}
+            >
+              <View style={styles.fuelHeaderRow}>
+                <Text style={[styles.fuelLabel, isLowFuel && styles.fuelLabelLow]}>
+                  {isLowFuel ? 'AZ BENZİN!' : 'BENZİN'}
+                </Text>
+                <Text style={styles.fuelPercentText}>{clampedFuel}%</Text>
+              </View>
+              <View style={styles.fuelTrack}>
+                <View
+                  style={[
+                    styles.fuelFill,
+                    {
+                      width: `${clampedFuel}%`,
+                      backgroundColor: fuelFillColor,
+                    },
+                  ]}
+                />
+              </View>
+            </Animated.View>
 
-          <View style={styles.coinBadge}>
-            <Image
-              source={UI_ASSETS.pickupCoin}
-              resizeMode="contain"
-              style={styles.coinIconImage}
-            />
-            <Text style={styles.coinValueText}>{uiState.runCoins}</Text>
+            <View style={styles.coinBadge}>
+              <Image
+                source={UI_ASSETS.pickupCoin}
+                fadeDuration={0}
+                resizeMode="contain"
+                style={styles.coinIconImage}
+              />
+              <Text style={styles.coinValueText}>{uiState.runCoins}</Text>
+            </View>
+
+            {coinCombo > 0 && !uiState.isGameOver ? (
+              <Animated.View
+                style={[
+                  styles.coinComboPill,
+                  { transform: [{ scale: comboScale }] },
+                ]}
+              >
+                <Text style={styles.coinComboText}>+{coinCombo}</Text>
+              </Animated.View>
+            ) : null}
           </View>
+
+          {showWindBadge || (uiState.inMud && !uiState.isGameOver) || (uiState.inSnow && !uiState.isGameOver) ? (
+            <View pointerEvents="none" style={styles.leftWeatherRow}>
+              {showWindBadge ? (
+                <View
+                  style={[
+                    styles.windBadge,
+                    uiState.windPhase === 'GUST' && styles.windBadgeGust,
+                  ]}
+                >
+                  <Text style={styles.windBadgeText}>
+                    {uiState.windPhase === 'GUST'
+                      ? '« XƏZRİ KÜLƏYİ!'
+                      : '« XƏZRİ GƏLİR...'}
+                  </Text>
+                </View>
+              ) : null}
+
+              {uiState.inMud && !uiState.isGameOver ? (
+                <View style={styles.mudBadge}>
+                  <Text style={styles.mudBadgeText}>YAĞIŞ / PALÇIQ</Text>
+                </View>
+              ) : null}
+
+              {uiState.inSnow && !uiState.isGameOver ? (
+                <View style={styles.windBadge}>
+                  <Text style={styles.windBadgeText}>QAR / BUZ!</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
-        {/* TOP-CENTER: Distance (m), Record + Live Status Badges */}
+        {/* TOP-CENTER: Distance (m), Record + Active ÇAY TURBO Pill */}
         <View pointerEvents="none" style={styles.centerZone}>
           <View style={styles.distanceCard}>
             <Text style={styles.distanceValueText}>{uiState.distance} m</Text>
@@ -147,112 +213,167 @@ export const GameHud: React.FC<GameHudProps> = ({
             </Text>
           </View>
 
-          <View style={styles.statusBadgesRow}>
-            {uiState.turboRemaining > 0 && !uiState.isGameOver ? (
+          {uiState.turboRemaining > 0 && !uiState.isGameOver ? (
+            <View style={styles.statusBadgesRow}>
               <View style={styles.turboBadge}>
                 <Text style={styles.turboBadgeText}>
                   ÇAY TURBO! {uiState.turboRemaining.toFixed(1)}s
                 </Text>
               </View>
-            ) : null}
-
-            {showWindBadge ? (
-              <View
-                style={[
-                  styles.windBadge,
-                  uiState.windPhase === 'GUST' && styles.windBadgeGust,
-                ]}
-              >
-                <Text style={styles.windBadgeText}>
-                  {uiState.windPhase === 'GUST'
-                    ? '« XƏZRİ KÜLƏYİ!'
-                    : '« XƏZRİ GƏLİR...'}
-                </Text>
-              </View>
-            ) : null}
-
-            {uiState.inMud && !uiState.isGameOver ? (
-              <View style={styles.mudBadge}>
-                <Text style={styles.mudBadgeText}>PALÇIQ!</Text>
-              </View>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
         </View>
 
-        {/* TOP-RIGHT: Speed, Qaraj, Sound Mute, FPS Toggle, Restart */}
+        {/* TOP-RIGHT: Minimalist Camera (📷) + Pause (⏸) only — keeps the sky clean! */}
         <View pointerEvents="box-none" style={styles.rightZone}>
-          <View style={styles.speedCard}>
-            <Text style={styles.speedValueText}>{uiState.speed}</Text>
-            <Text style={styles.speedUnitText}>km/saat</Text>
-          </View>
+          {uiState.showDebugFps ? (
+            <View style={styles.fpsLiveBadge}>
+              <Text style={styles.fpsLiveText}>{uiState.fps} FPS</Text>
+            </View>
+          ) : null}
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Qaraj"
-            onPress={onOpenGarage}
+            accessibilityLabel="Foto çək"
+            onPress={onCameraShutter}
             style={({ pressed }) => [
-              styles.garageButton,
+              styles.hudRoundBtn,
               pressed && styles.buttonPressed,
             ]}
           >
-            <Text style={styles.garageButtonText}>Qaraj</Text>
+            <Text style={styles.hudRoundBtnText}>📷</Text>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={uiState.soundMuted ? 'Səsi aç' : 'Səsi bağla'}
-            onPress={onToggleSound}
+            accessibilityLabel="Fasilə"
+            onPress={() => onSetPaused(true)}
             style={({ pressed }) => [
-              styles.iconButton,
-              uiState.soundMuted && styles.iconButtonMuted,
+              styles.hudRoundBtn,
+              styles.pauseBtn,
               pressed && styles.buttonPressed,
             ]}
           >
-            <Text style={styles.iconButtonText}>
-              {uiState.soundMuted ? '🔇' : '🔊'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="FPS göstəricisi"
-            onPress={onToggleDebugFps}
-            style={({ pressed }) => [
-              styles.fpsButton,
-              uiState.showDebugFps && styles.fpsButtonActive,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            <Text
-              style={[
-                styles.fpsButtonText,
-                uiState.showDebugFps && styles.fpsButtonTextActive,
-              ]}
-            >
-              {uiState.showDebugFps ? `${uiState.fps}` : 'FPS'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Yenidən"
-            onPress={onRestart}
-            style={({ pressed }) => [
-              styles.restartButton,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            <Text style={styles.restartButtonText}>↻</Text>
+            <Text style={styles.pauseBtnText}>⏸</Text>
           </Pressable>
         </View>
       </View>
 
-      {/* Game Over Modal (QƏZA! / BENZİN BİTDİ!) */}
+      {/* Pause Modal (FASILƏ) holding Qaraj, Ayarlar, Səs, FPS, Yenidən, Ana Menyu */}
+      {isPaused && !uiState.isGameOver ? (
+        <View style={styles.modalBackdrop}>
+          <View style={styles.pauseCard}>
+            <View style={styles.pauseHeaderRow}>
+              <Text style={styles.pauseTitle}>FASILƏ</Text>
+              <AzLicensePlateBadge plate={uiState.selectedPlate} compact />
+            </View>
+
+            <View style={styles.pauseQuickRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiState.soundEnabled ? 'Səsi bağla' : 'Səsi aç'}
+                onPress={onToggleSound}
+                style={({ pressed }) => [
+                  styles.pauseToggleBtn,
+                  !uiState.soundEnabled && styles.iconButtonMuted,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.pauseToggleText}>
+                  {uiState.soundEnabled ? '🔊 Səs: Açıq' : '🔇 Səs: Bağlı'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="FPS göstəricisi"
+                onPress={onToggleDebugFps}
+                style={({ pressed }) => [
+                  styles.pauseToggleBtn,
+                  uiState.showDebugFps && styles.fpsButtonActive,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.pauseToggleText}>
+                  {uiState.showDebugFps ? `FPS: ${uiState.fps}` : 'FPS: Bağlı'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ayarlar"
+                onPress={onOpenSettings}
+                style={({ pressed }) => [
+                  styles.pauseToggleBtn,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.pauseToggleText}>⚙ Ayarlar</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.pauseMainActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Davam et"
+                onPress={() => onSetPaused(false)}
+                style={({ pressed }) => [
+                  styles.pauseResumeBtn,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.pauseResumeText}>▶ Davam et</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Yenidən başla"
+                onPress={onRestart}
+                style={({ pressed }) => [
+                  styles.pauseSecondaryBtn,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.pauseSecondaryText}>↻ Yenidən</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.pauseFooterRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Qaraj"
+                onPress={onOpenGarage}
+                style={({ pressed }) => [
+                  styles.modalGarageButton,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.modalGarageButtonText}>Qaraj</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ana Menyu"
+                onPress={onReturnHome}
+                style={({ pressed }) => [
+                  styles.modalHomeButton,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.modalHomeButtonText}>⌂ Ana Menyu</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Game Over Modal (QƏZA! / BENZİN BİTDİ!) with Rotated Polaroid Snapshot */}
       {uiState.isGameOver ? (
         <View style={styles.modalBackdrop}>
           <View
             style={[
               styles.modalCard,
+              uiState.snapshotUri ? styles.modalCardWide : null,
               !isCrash && styles.modalCardOutOfFuel,
             ]}
           >
@@ -265,34 +386,49 @@ export const GameHud: React.FC<GameHudProps> = ({
               >
                 {isCrash ? 'QƏZA!' : 'BENZİN BİTDİ!'}
               </Text>
+              {uiState.isNewRecord ? (
+                <View style={styles.newRecordBadge}>
+                  <Text style={styles.newRecordText}>★ YENİ REKORD!</Text>
+                </View>
+              ) : null}
               <AzLicensePlateBadge plate={uiState.selectedPlate} compact />
             </View>
 
-            {uiState.isNewRecord ? (
-              <View style={styles.newRecordBadge}>
-                <Text style={styles.newRecordText}>★ YENİ REKORD!</Text>
-              </View>
-            ) : null}
+            <View style={styles.modalBodyRow}>
+              {uiState.snapshotUri ? (
+                <View style={styles.polaroidFrame}>
+                  <Image
+                    source={{ uri: uiState.snapshotUri }}
+                    fadeDuration={0}
+                    resizeMode="cover"
+                    style={styles.polaroidPhoto}
+                  />
+                  <Text style={styles.polaroidCaption}>
+                    {uiState.activeMapName} · {uiState.distance}m
+                  </Text>
+                </View>
+              ) : null}
 
-            <View style={styles.statsGrid}>
-              <View style={styles.statRow}>
-                <Text style={styles.statRowLabel}>Məsafə</Text>
-                <Text style={styles.statRowValue}>{uiState.distance} m</Text>
-              </View>
-              <View style={styles.statRow}>
-                <Text style={styles.statRowLabel}>
-                  Rekord ({uiState.activeMapName})
-                </Text>
-                <Text style={styles.statRowValue}>{uiState.bestDistance} m</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statRow}>
-                <Text style={styles.statRowLabel}>Qazanılan qəpik</Text>
-                <Text style={styles.statRowGold}>+{uiState.runCoins}</Text>
-              </View>
-              <View style={styles.statRow}>
-                <Text style={styles.statRowLabel}>Ümumi qəpik</Text>
-                <Text style={styles.statRowGold}>{uiState.totalCoins}</Text>
+              <View style={styles.statsGrid}>
+                <View style={styles.statRow}>
+                  <Text style={styles.statRowLabel}>Məsafə</Text>
+                  <Text style={styles.statRowValue}>{uiState.distance} m</Text>
+                </View>
+                <View style={styles.statRow}>
+                  <Text style={styles.statRowLabel}>Rekord</Text>
+                  <Text style={styles.statRowValue}>
+                    {uiState.bestDistance} m
+                  </Text>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statRow}>
+                  <Text style={styles.statRowLabel}>Qazanılan qəpik</Text>
+                  <Text style={styles.statRowGold}>+{uiState.runCoins}</Text>
+                </View>
+                <View style={styles.statRow}>
+                  <Text style={styles.statRowLabel}>Ümumi qəpik</Text>
+                  <Text style={styles.statRowGold}>{uiState.totalCoins}</Text>
+                </View>
               </View>
             </View>
 
@@ -356,11 +492,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  leftZoneCol: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 4,
+    flexShrink: 1,
+  },
   leftZone: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
     flexShrink: 1,
+  },
+  leftWeatherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   fuelCard: {
     backgroundColor: 'rgba(15, 21, 33, 0.82)',
@@ -510,8 +657,139 @@ const styles = StyleSheet.create({
   },
   rightZone: {
     flexDirection: 'row',
+    flexWrap: 'nowrap',
     alignItems: 'center',
-    gap: 5,
+    gap: 7,
+  },
+  coinComboPill: {
+    backgroundColor: 'rgba(245, 158, 11, 0.92)',
+    borderColor: '#FEF08A',
+    borderWidth: 1.5,
+    borderRadius: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  coinComboText: {
+    color: '#FFFBEB',
+    fontSize: 13,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  fpsLiveBadge: {
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    borderColor: 'rgba(88, 166, 255, 0.55)',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+  },
+  fpsLiveText: {
+    color: '#7DD3FC',
+    fontSize: 10,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  hudRoundBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15, 23, 42, 0.80)',
+    borderColor: 'rgba(160, 178, 201, 0.36)',
+    borderWidth: 1.2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hudRoundBtnText: {
+    fontSize: 16,
+  },
+  pauseBtn: {
+    borderColor: 'rgba(242, 204, 96, 0.55)',
+  },
+  pauseBtnText: {
+    color: '#F8FAFC',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  pauseCard: {
+    width: 340,
+    maxWidth: '90%',
+    backgroundColor: 'rgba(13, 19, 32, 0.96)',
+    borderColor: 'rgba(242, 204, 96, 0.50)',
+    borderWidth: 1.6,
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    gap: 12,
+  },
+  pauseHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pauseTitle: {
+    color: '#F8FAFC',
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+  },
+  pauseQuickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  pauseToggleBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(30, 41, 59, 0.85)',
+    borderColor: 'rgba(148, 163, 184, 0.32)',
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  pauseToggleText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  pauseMainActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pauseResumeBtn: {
+    flex: 1.35,
+    backgroundColor: '#22C55E',
+    borderColor: '#86EFAC',
+    borderWidth: 1.2,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  pauseResumeText: {
+    color: '#052E16',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+  },
+  pauseSecondaryBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(30, 41, 59, 0.92)',
+    borderColor: 'rgba(148, 163, 184, 0.42)',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  pauseSecondaryText: {
+    color: '#F1F5F9',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  pauseFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   speedCard: {
     backgroundColor: 'rgba(15, 21, 33, 0.82)',
@@ -535,8 +813,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   garageButton: {
-    backgroundColor: 'rgba(242, 204, 96, 0.18)',
-    borderColor: 'rgba(242, 204, 96, 0.62)',
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    borderColor: 'rgba(242, 204, 96, 0.58)',
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 9,
@@ -616,11 +894,48 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(229, 83, 75, 0.72)',
     borderWidth: 1.5,
     borderRadius: 16,
-    paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
     alignItems: 'center',
     width: 410,
     maxWidth: '94%',
+  },
+  modalCardWide: {
+    width: 530,
+  },
+  modalBodyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    gap: 14,
+    marginBottom: 12,
+  },
+  polaroidFrame: {
+    width: 176,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 4,
+    paddingTop: 6,
+    paddingHorizontal: 6,
+    paddingBottom: 16,
+    alignItems: 'center',
+    transform: [{ rotate: '-3.5deg' }],
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  polaroidPhoto: {
+    width: 164,
+    height: 92,
+    borderRadius: 2,
+    backgroundColor: '#0F172A',
+  },
+  polaroidCaption: {
+    color: '#1E293B',
+    fontSize: 9.5,
+    fontWeight: '900',
+    marginTop: 5,
   },
   modalCardOutOfFuel: {
     borderColor: 'rgba(245, 166, 35, 0.78)',
@@ -646,24 +961,22 @@ const styles = StyleSheet.create({
     borderColor: '#F7B731',
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    marginBottom: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 2.5,
   },
   newRecordText: {
     color: '#FFD86B',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '900',
-    letterSpacing: 0.8,
+    letterSpacing: 0.6,
   },
   statsGrid: {
-    width: '100%',
+    flex: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.045)',
     borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 7,
-    marginBottom: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    gap: 6,
   },
   statRow: {
     flexDirection: 'row',

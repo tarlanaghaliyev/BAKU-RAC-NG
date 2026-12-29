@@ -15,29 +15,32 @@ import { UI_ASSETS } from '../data/assets';
 import { getMapById } from '../data/maps';
 import { getVehicleById } from '../data/vehicles';
 import type { SavedProfile } from '../types/game';
+import { getDailyLoginStatus } from '../utils/storage';
 
 interface MainMenuScreenProps {
   profile: SavedProfile;
   onPlay: () => void;
   onOpenGarage: () => void;
   onOpenMaps: () => void;
+  onOpenDailyTasks: () => void;
+  onOpenDailyBonus: () => void;
   onToggleSound: () => void;
+  onOpenSettings: () => void;
 }
 
 /**
- * Fullscreen landscape Main Menu landing screen for "Yoxuş".
- * - Background: Baku twilight artwork (`bg_menu.jpg`)
- * - Top-left: Floating `logo_yoxus.png`
- * - Top-right: Dark-glass coin balance (`pickup_coin.png`) + Sound Mute/Unmute toggle
- * - Bottom-left: Active vehicle, map, record & custom Azerbaijani license plate badge
- * - Right side: Glossy thumb-friendly arcade buttons (`OYNA ▶`, `QARAJ`, `XƏRİTƏLƏR`)
+ * Vibrant fullscreen landscape Main Menu for "Yoxuş: Qafqaz Rallisi".
+ * Zero heavy dark overlay scrims so `menu_bg.jpg` stays bright and rich.
  */
 export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   profile,
   onPlay,
   onOpenGarage,
   onOpenMaps,
+  onOpenDailyTasks,
+  onOpenDailyBonus,
   onToggleSound,
+  onOpenSettings,
 }) => {
   const insets = useSafeAreaInsets();
   const floatAnim = useRef(new Animated.Value(0)).current;
@@ -46,7 +49,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(floatAnim, {
-          toValue: -6,
+          toValue: -5,
           duration: 1850,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
@@ -67,20 +70,23 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   const activeMap = getMapById(profile.selectedMapId);
   const mapBest = profile.bestDistanceByMap[profile.selectedMapId] ?? 0;
 
-  const padTop = Math.max(insets.top, 14);
+  const dailyLogin = getDailyLoginStatus(profile);
+  const hasClaimableDaily =
+    profile.dailyTasks.tasks.some((t) => t.progress >= t.target && !t.claimed) ||
+    (profile.dailyTasks.tasks.every((t) => t.progress >= t.target) &&
+      !profile.dailyTasks.chestClaimed);
+
+  const padTop = Math.max(insets.top, 12);
   const padBottom = Math.max(insets.bottom, 16);
-  const padSide = Math.max(insets.left, insets.right, 22);
+  const padSide = Math.max(insets.left, insets.right, 20);
 
   return (
     <ImageBackground
-      source={UI_ASSETS.bgMenu}
+      source={UI_ASSETS.menuBg}
+      fadeDuration={0}
       resizeMode="cover"
       style={styles.background}
     >
-      {/* Subtle atmospheric dark tint so UI elements remain crisp over sunset art */}
-      <View pointerEvents="none" style={styles.scrimTop} />
-      <View pointerEvents="none" style={styles.scrimRight} />
-
       <View
         style={[
           styles.safeContainer,
@@ -91,7 +97,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
           },
         ]}
       >
-        {/* TOP ROW: Floating Logo (left) + Coin Balance & Sound Toggle (right) */}
+        {/* TOP ROW: Floating Logo (left) + Daily Bonus, Daily Tasks, Coin Pill, Sound & Settings (right) */}
         <View style={styles.topRow}>
           <Animated.View
             style={[
@@ -101,15 +107,54 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
           >
             <Image
               source={UI_ASSETS.logoYoxus}
+              fadeDuration={0}
               resizeMode="contain"
               style={styles.logoImage}
             />
           </Animated.View>
 
           <View style={styles.topRightCluster}>
+            {dailyLogin.canClaim ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Gündəlik Bonus"
+                onPress={onOpenDailyBonus}
+                style={({ pressed }) => [
+                  styles.dailyBonusBtn,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.dailyBonusText}>
+                  🎁 Gündəlik Bonus +{dailyLogin.rewardCoins}
+                </Text>
+                <View style={styles.bonusDot} />
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Günlük Tapşırıqlar"
+              onPress={onOpenDailyTasks}
+              style={({ pressed }) => [
+                styles.dailyGlassBtn,
+                hasClaimableDaily && styles.dailyGlassBtnReady,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Image
+                source={UI_ASSETS.dailyChest}
+                fadeDuration={0}
+                resizeMode="contain"
+                style={styles.dailyChestIcon}
+              />
+              <Text style={styles.dailyBtnText}>Tapşırıq</Text>
+              {hasClaimableDaily ? <View style={styles.claimDot} /> : null}
+            </Pressable>
+
             <View style={styles.coinGlassPill}>
               <Image
                 source={UI_ASSETS.pickupCoin}
+                fadeDuration={0}
                 resizeMode="contain"
                 style={styles.coinIcon}
               />
@@ -119,41 +164,56 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
-                profile.soundMuted ? 'Səsi aç' : 'Səsi bağla'
+                profile.settings.soundEnabled ? 'Səsi bağla' : 'Səsi aç'
               }
               onPress={onToggleSound}
               style={({ pressed }) => [
-                styles.soundGlassBtn,
-                profile.soundMuted && styles.soundGlassBtnMuted,
+                styles.iconGlassBtn,
+                !profile.settings.soundEnabled && styles.iconGlassBtnMuted,
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={styles.soundIconText}>
-                {profile.soundMuted ? '🔇' : '🔊'}
+              <Text style={styles.iconText}>
+                {profile.settings.soundEnabled ? '🔊' : '🔇'}
               </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ayarlar"
+              onPress={onOpenSettings}
+              style={({ pressed }) => [
+                styles.iconGlassBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.iconText}>⚙</Text>
             </Pressable>
           </View>
         </View>
 
-        {/* BOTTOM / MAIN AREA: Active Setup Chip (bottom-left) + Arcade Buttons (right) */}
+        {/* BOTTOM ROW: Compact Active Setup Chip (bottom-left) + Arcade Buttons (right) */}
         <View style={styles.mainRow}>
           <View style={styles.setupGlassCard}>
             <View style={styles.setupTopLine}>
-              <Text style={styles.setupVehicleName} numberOfLines={1}>
-                {activeVehicle.name}
-              </Text>
+              <Text style={styles.setupVehicleName}>{activeVehicle.name}</Text>
               <AzLicensePlateBadge plate={profile.selectedPlate} compact />
             </View>
             <View style={styles.setupBottomLine}>
-              <Text style={styles.setupMapText} numberOfLines={1}>
-                {activeMap.name}
-              </Text>
-              <Text style={styles.setupRecordText}>Rekord: {mapBest} m</Text>
+              <Text style={styles.setupMapText}>{activeMap.name}</Text>
+              <View style={styles.recordRow}>
+                <Image
+                  source={UI_ASSETS.recordMedal}
+                  fadeDuration={0}
+                  resizeMode="contain"
+                  style={styles.medalIcon}
+                />
+                <Text style={styles.setupRecordText}>{mapBest} m</Text>
+              </View>
             </View>
           </View>
 
           <View style={styles.buttonsStack}>
-            {/* Primary Glowing Emerald-Green Play Button */}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="OYNA"
@@ -167,7 +227,6 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
               <Text style={styles.playButtonText}>OYNA ▶</Text>
             </Pressable>
 
-            {/* Sleek Dark-Glass Garage Button */}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="QARAJ"
@@ -177,12 +236,12 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 pressed && styles.pressed,
               ]}
             >
-              <View pointerEvents="none" style={styles.secondaryGloss} />
               <Text style={styles.secondaryButtonText}>QARAJ</Text>
-              <Text style={styles.secondaryHintText}>Maşın və Təkmilləşdir</Text>
+              <Text style={styles.secondaryHintText}>
+                17 Maşın · Təkmilləşdir
+              </Text>
             </Pressable>
 
-            {/* Sleek Dark-Glass Maps Button */}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="XƏRİTƏLƏR"
@@ -192,9 +251,8 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 pressed && styles.pressed,
               ]}
             >
-              <View pointerEvents="none" style={styles.secondaryGloss} />
               <Text style={styles.secondaryButtonText}>XƏRİTƏLƏR</Text>
-              <Text style={styles.secondaryHintText}>4 Bakı Məkanı</Text>
+              <Text style={styles.secondaryHintText}>9 Azərbaycan Məkanı</Text>
             </Pressable>
           </View>
         </View>
@@ -206,23 +264,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
 const styles = StyleSheet.create({
   background: {
     flex: 1,
-    backgroundColor: '#0E1526',
-  },
-  scrimTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 110,
-    backgroundColor: 'rgba(8, 12, 24, 0.32)',
-  },
-  scrimRight: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    width: '44%',
-    backgroundColor: 'rgba(8, 12, 24, 0.34)',
+    backgroundColor: '#49588E',
   },
   safeContainer: {
     flex: 1,
@@ -234,82 +276,132 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   logoWrap: {
-    marginTop: 2,
+    marginTop: 0,
   },
   logoImage: {
-    width: 248,
-    height: 94,
+    width: 236,
+    height: 88,
   },
   topRightCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+  },
+  dailyBonusBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(180, 83, 9, 0.92)',
+    borderColor: '#FDE047',
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  dailyBonusText: {
+    color: '#FFFBEB',
+    fontSize: 11.5,
+    fontWeight: '900',
+  },
+  bonusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#FDE047',
+  },
+  dailyGlassBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(12, 18, 32, 0.72)',
+    borderColor: 'rgba(206, 224, 246, 0.44)',
+    borderWidth: 1.2,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    gap: 5,
+  },
+  dailyGlassBtnReady: {
+    borderColor: '#4ADE80',
+    backgroundColor: 'rgba(16, 48, 32, 0.82)',
+  },
+  dailyChestIcon: {
+    width: 22,
+    height: 22,
+  },
+  dailyBtnText: {
+    color: '#F8FAFC',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  claimDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#4ADE80',
   },
   coinGlassPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(12, 18, 32, 0.78)',
-    borderColor: 'rgba(247, 198, 72, 0.62)',
+    backgroundColor: 'rgba(12, 18, 32, 0.72)',
+    borderColor: 'rgba(247, 198, 72, 0.72)',
     borderWidth: 1.5,
     borderRadius: 999,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    gap: 6,
   },
   coinIcon: {
-    width: 22,
-    height: 22,
+    width: 21,
+    height: 21,
   },
   coinValueText: {
     color: '#FFE07D',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
-    letterSpacing: 0.4,
   },
-  soundGlassBtn: {
-    width: 42,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(12, 18, 32, 0.78)',
-    borderColor: 'rgba(186, 206, 232, 0.36)',
-    borderWidth: 1.5,
+  iconGlassBtn: {
+    width: 38,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: 'rgba(12, 18, 32, 0.72)',
+    borderColor: 'rgba(206, 224, 246, 0.44)',
+    borderWidth: 1.2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  soundGlassBtnMuted: {
-    backgroundColor: 'rgba(64, 18, 26, 0.84)',
-    borderColor: 'rgba(240, 96, 92, 0.68)',
+  iconGlassBtnMuted: {
+    backgroundColor: 'rgba(84, 20, 28, 0.80)',
+    borderColor: 'rgba(248, 113, 113, 0.75)',
   },
-  soundIconText: {
-    fontSize: 17,
+  iconText: {
+    color: '#F8FAFC',
+    fontSize: 16,
   },
   mainRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    gap: 16,
+    gap: 14,
   },
   setupGlassCard: {
-    backgroundColor: 'rgba(11, 17, 30, 0.76)',
-    borderColor: 'rgba(176, 198, 224, 0.30)',
-    borderWidth: 1,
+    backgroundColor: 'rgba(12, 18, 32, 0.72)',
+    borderColor: 'rgba(206, 224, 246, 0.36)',
+    borderWidth: 1.2,
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 6,
-    maxWidth: 310,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    gap: 5,
   },
   setupTopLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
   },
   setupVehicleName: {
-    color: '#F4F7FB',
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '900',
-    flexShrink: 1,
   },
   setupBottomLine: {
     flexDirection: 'row',
@@ -318,24 +410,32 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   setupMapText: {
-    color: '#9EC5FE',
-    fontSize: 12,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  setupRecordText: {
-    color: '#FFD86B',
+    color: '#93C5FD',
     fontSize: 12,
     fontWeight: '800',
+  },
+  recordRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  medalIcon: {
+    width: 15,
+    height: 15,
+  },
+  setupRecordText: {
+    color: '#FFE07D',
+    fontSize: 12,
+    fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
   buttonsStack: {
-    width: 244,
-    gap: 10,
+    width: 232,
+    gap: 9,
   },
   playButton: {
-    height: 58,
-    borderRadius: 16,
+    height: 54,
+    borderRadius: 15,
     backgroundColor: '#16A34A',
     borderColor: '#86EFAC',
     borderWidth: 2,
@@ -343,65 +443,55 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
     shadowColor: '#22C55E',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.55,
-    shadowRadius: 14,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 8,
   },
   playButtonPressed: {
     backgroundColor: '#15803D',
-    transform: [{ scale: 0.96 }, { translateY: 2 }],
+    transform: [{ scale: 0.95 }, { translateY: 2 }],
   },
   glossHighlight: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: '46%',
+    height: '44%',
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   playButtonText: {
     color: '#FFFFFF',
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '900',
-    letterSpacing: 1.6,
-    textShadowColor: 'rgba(0, 0, 0, 0.4)',
+    letterSpacing: 1.5,
+    textShadowColor: 'rgba(0, 0, 0, 0.35)',
     textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
+    textShadowRadius: 3,
   },
   secondaryButton: {
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: 'rgba(13, 20, 35, 0.82)',
-    borderColor: 'rgba(182, 204, 232, 0.36)',
-    borderWidth: 1.5,
-    paddingHorizontal: 16,
+    height: 45,
+    borderRadius: 13,
+    backgroundColor: 'rgba(13, 20, 35, 0.74)',
+    borderColor: 'rgba(206, 224, 246, 0.44)',
+    borderWidth: 1.3,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  secondaryGloss: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '42%',
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
   },
   secondaryButtonText: {
-    color: '#F4F7FB',
-    fontSize: 15,
+    color: '#FFFFFF',
+    fontSize: 14,
     fontWeight: '900',
-    letterSpacing: 1.2,
+    letterSpacing: 1.1,
   },
   secondaryHintText: {
-    color: '#95A8C0',
+    color: '#CBD5E1',
     fontSize: 10,
     fontWeight: '700',
-    marginTop: 1,
   },
   pressed: {
-    opacity: 0.82,
+    opacity: 0.84,
     transform: [{ scale: 0.96 }],
   },
 });

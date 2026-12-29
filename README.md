@@ -1,4 +1,4 @@
-# Yoxuş (`com.yoxus.baku`) — Phase 1: Greybox Physics Prototype
+# Yoxuş: Qafqaz Rallisi (`com.yoxus.rally`) — Offline 2D Physics Rally Game
 
 Bakıda keçən 2D fizika əsaslı təpəyə dırmanma mobil oyunu (**Expo Go** ilə 100% oflayn və əlavə native modulsuz işləyir).
 

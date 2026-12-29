@@ -1,21 +1,26 @@
 {
   "expo": {
-    "name": "Yoxuş",
-    "slug": "yoxus",
-    "version": "0.1.0",
+    "name": "Yoxuş: Qafqaz Rallisi",
+    "slug": "yoxus-qafqaz-rallisi",
+    "version": "1.0.0",
     "orientation": "landscape",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#1B1F24",
+    "backgroundColor": "#49588E",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "cover",
+      "backgroundColor": "#49588E"
+    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.yoxus.baku",
+      "bundleIdentifier": "com.yoxus.rally",
       "requireFullScreen": true
     },
     "android": {
-      "package": "com.yoxus.baku",
+      "package": "com.yoxus.rally",
       "adaptiveIcon": {
-        "backgroundColor": "#1B1F24",
+        "backgroundColor": "#49588E",
         "foregroundImage": "./assets/icon.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -23,7 +28,8 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single"
     },
     "plugins": [
       [
@@ -31,7 +37,8 @@
         {
           "initialOrientation": "LANDSCAPE"
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }
