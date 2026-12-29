@@ -13,6 +13,7 @@ import { PRELOAD_BOOT_ASSETS, UI_ASSETS } from './src/data/assets';
 import { getMapById } from './src/data/maps';
 import {
   MAX_UPGRADE_LEVEL,
+  getDefaultQarpizVehicleId,
   getUpgradeCost,
   getVehicleById,
 } from './src/data/vehicles';
@@ -48,6 +49,8 @@ export default function App() {
   const [garageOpenedFromGame, setGarageOpenedFromGame] = useState(false);
   const [testDrive, setTestDrive] = useState<TestDriveConfig | null>(null);
   const [activeMissionId, setActiveMissionId] = useState<MissionId | null>(null);
+  const [activeMissionVehicleId, setActiveMissionVehicleId] =
+    useState<VehicleId | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dailyTasksOpen, setDailyTasksOpen] = useState(false);
   const [dailyBonusOpen, setDailyBonusOpen] = useState(false);
@@ -488,6 +491,7 @@ export default function App() {
     }
     setTestDrive(null);
     setActiveMissionId(null);
+    setActiveMissionVehicleId(null);
     setScreen('game');
   }, []);
 
@@ -501,6 +505,7 @@ export default function App() {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       }
       setActiveMissionId(null);
+      setActiveMissionVehicleId(null);
       setTestDrive(testVehicleId ? { vehicleId: testVehicleId, mapId } : null);
       setScreen('game');
     },
@@ -512,24 +517,48 @@ export default function App() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
     setActiveMissionId(null);
+    setActiveMissionVehicleId(null);
     setTestDrive(cfg);
     setScreen('game');
   }, []);
 
-  const handleStartMission = useCallback((missionId: MissionId) => {
-    if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    }
-    setTestDrive(null);
-    setActiveMissionId(missionId);
-    setScreen('game');
-  }, []);
+  const handleStartMission = useCallback(
+    (
+      missionId: MissionId,
+      overrideVehicleId?: VehicleId,
+      isTestDrive?: boolean
+    ) => {
+      const cur = profileRef.current;
+      if (cur.settings.hapticsEnabled && Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      }
+      if (missionId === 'mission_watermelon') {
+        const cargoVehId = getDefaultQarpizVehicleId(
+          overrideVehicleId ?? cur.selectedVehicleId,
+          cur.unlockedVehicles
+        );
+        const locked =
+          Boolean(isTestDrive) || !cur.unlockedVehicles.includes(cargoVehId);
+        setActiveMissionVehicleId(cargoVehId);
+        setTestDrive(
+          locked ? { vehicleId: cargoVehId, mapId: cur.selectedMapId } : null
+        );
+      } else {
+        setActiveMissionVehicleId(null);
+        setTestDrive(null);
+      }
+      setActiveMissionId(missionId);
+      setScreen('game');
+    },
+    []
+  );
 
   const handleOpenGarage = useCallback(
     (tab: GarageTab = 'vehicles', fromGame: boolean = false) => {
       fireSelectionHaptic();
       setTestDrive(null);
       setActiveMissionId(null);
+      setActiveMissionVehicleId(null);
       setGarageOpenedFromGame(fromGame);
       setGarageTab(tab);
       setScreen('garage');
@@ -541,6 +570,7 @@ export default function App() {
     fireSelectionHaptic();
     setTestDrive(null);
     setActiveMissionId(null);
+    setActiveMissionVehicleId(null);
     setScreen('events');
   }, [fireSelectionHaptic]);
 
@@ -564,6 +594,7 @@ export default function App() {
     fireSelectionHaptic();
     setTestDrive(null);
     setActiveMissionId(null);
+    setActiveMissionVehicleId(null);
     setScreen('menu');
   }, [fireSelectionHaptic]);
 
@@ -631,6 +662,7 @@ export default function App() {
                 profile={profile}
                 testDrive={testDrive}
                 activeMissionId={activeMissionId}
+                missionVehicleId={activeMissionVehicleId}
                 onCommitRun={handleCommitRun}
                 onSpendBlackGold={handleSpendBlackGold}
                 onRecordDailyProgress={handleRecordDailyProgress}

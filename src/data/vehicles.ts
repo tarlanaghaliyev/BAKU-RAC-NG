@@ -961,3 +961,52 @@ export function computeUpgradedVehicleStats(
     ),
   };
 }
+
+export interface QarpizCargoSpec {
+  vehicleId: VehicleId;
+  shortLabel: string;
+  capacity: number;
+  rackKey: 'rack_moped' | 'rack_07' | 'rack_truck';
+}
+
+export const QARPIZ_CARGO_ROSTER: readonly QarpizCargoSpec[] = [
+  {
+    vehicleId: 'car_moped',
+    shortLabel: 'Moped',
+    capacity: 4,
+    rackKey: 'rack_moped',
+  },
+  {
+    vehicleId: 'car_07',
+    shortLabel: 'Klassik 07',
+    capacity: 8,
+    rackKey: 'rack_07',
+  },
+  {
+    vehicleId: 'car_truck_village',
+    shortLabel: 'Yük Maşını',
+    capacity: 20,
+    rackKey: 'rack_truck',
+  },
+] as const;
+
+export function getQarpizCargoSpec(vehicleId: VehicleId): QarpizCargoSpec {
+  return (
+    QARPIZ_CARGO_ROSTER.find((c) => c.vehicleId === vehicleId) ??
+    QARPIZ_CARGO_ROSTER[1]
+  );
+}
+
+export function getDefaultQarpizVehicleId(
+  selectedVehicleId: VehicleId,
+  unlockedVehicles: VehicleId[]
+): VehicleId {
+  if (QARPIZ_CARGO_ROSTER.some((c) => c.vehicleId === selectedVehicleId)) {
+    return selectedVehicleId;
+  }
+  if (unlockedVehicles.includes('car_truck_village')) {
+    return 'car_truck_village';
+  }
+  return 'car_07';
+}
+

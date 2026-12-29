@@ -8,6 +8,8 @@ import { UI_ASSETS } from '../data/assets';
 import { getMapById } from '../data/maps';
 import {
   computeUpgradedVehicleStats,
+  getDefaultQarpizVehicleId,
+  getQarpizCargoSpec,
   getVehicleById,
 } from '../data/vehicles';
 import { buildGameHtml } from '../game/gameHtml';
@@ -20,6 +22,7 @@ import type {
   SavedProfile,
   TestDriveConfig,
   VehicleControlInput,
+  VehicleId,
   WebViewToRNMessage,
 } from '../types/game';
 
@@ -27,6 +30,7 @@ interface GameScreenProps {
   profile: SavedProfile;
   testDrive: TestDriveConfig | null;
   activeMissionId: MissionId | null;
+  missionVehicleId?: VehicleId | null;
   onCommitRun: (
     finalDistance: number,
     finalRunCoins: number,
@@ -43,12 +47,32 @@ interface GameScreenProps {
   onToggleSound: () => void;
 }
 
+function resolveEffectiveVehicleId(
+  profile: SavedProfile,
+  testDrive: TestDriveConfig | null,
+  activeMissionId: MissionId | null,
+  missionVehicleId?: VehicleId | null
+): VehicleId {
+  const raw =
+    testDrive?.vehicleId ?? missionVehicleId ?? profile.selectedVehicleId;
+  if (activeMissionId === 'mission_watermelon') {
+    return getDefaultQarpizVehicleId(raw, profile.unlockedVehicles);
+  }
+  return raw;
+}
+
 function buildRunConfig(
   profile: SavedProfile,
   testDrive: TestDriveConfig | null,
-  activeMissionId: MissionId | null
+  activeMissionId: MissionId | null,
+  missionVehicleId?: VehicleId | null
 ): RunSimulationConfig {
-  const activeVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
+  const activeVehicleId = resolveEffectiveVehicleId(
+    profile,
+    testDrive,
+    activeMissionId,
+    missionVehicleId
+  );
   const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
   const vehicle = getVehicleById(activeVehicleId);
   const upgrades = profile.upgradesByVehicle[activeVehicleId];
@@ -97,10 +121,17 @@ function buildRunConfig(
 function createInitialUiState(
   profile: SavedProfile,
   testDrive: TestDriveConfig | null,
-  activeMissionId: MissionId | null
+  activeMissionId: MissionId | null,
+  missionVehicleId?: VehicleId | null
 ): GameUiState {
-  const activeVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
+  const activeVehicleId = resolveEffectiveVehicleId(
+    profile,
+    testDrive,
+    activeMissionId,
+    missionVehicleId
+  );
   const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
+  const cargoSpec = getQarpizCargoSpec(activeVehicleId);
   return {
     isReady: false,
     isTestDrive: Boolean(testDrive),
@@ -110,8 +141,8 @@ function createInitialUiState(
       activeMissionId === 'mission_watermelon'
         ? {
             missionId: 'mission_watermelon',
-            melonsLeft: 10,
-            melonsMax: 10,
+            melonsLeft: 2,
+            melonsMax: cargoSpec.capacity,
             targetDistance: 500,
             bazaarMultiplier: 1.0,
           }
@@ -173,6 +204,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   profile,
   testDrive,
   activeMissionId,
+  missionVehicleId,
   onCommitRun,
   onSpendBlackGold,
   onRecordDailyProgress,
@@ -195,6 +227,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   testDriveRef.current = testDrive;
   const activeMissionRef = useRef<MissionId | null>(activeMissionId);
   activeMissionRef.current = activeMissionId;
+  const missionVehicleRef = useRef<VehicleId | null | undefined>(missionVehicleId);
+  missionVehicleRef.current = missionVehicleId;
   const webViewReadyRef = useRef(false);
   const latestRunMetricsRef = useRef<{
     distance: number;
@@ -218,7 +252,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [coinCombo, setCoinCombo] = useState(0);
   const coinComboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [uiState, setUiState] = useState<GameUiState>(() =>
-    createInitialUiState(profile, testDrive, activeMissionId)
+    createInitialUiState(profile, testDrive, activeMissionId, missionVehicleId)
   );
 
   useEffect(() => {
@@ -243,7 +277,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     []
   );
 
-  const effectiveVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
+  const effectiveVehicleId = resolveEffectiveVehicleId(
+    profile,
+    testDrive,
+    activeMissionId,
+    missionVehicleId
+  );
   const effectiveMapId = testDrive?.mapId ?? profile.selectedMapId;
 
   // Surgical per-run HTML payload (~75% lighter): memoized per active vehicle + map + mission + upgrade levels
@@ -256,7 +295,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         buildRunConfig(
           profileRef.current,
           testDriveRef.current,
-          activeMissionRef.current
+          activeMissionRef.current,
+          missionVehicleRef.current
         )
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -271,7 +311,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const prevCrashPhoto = profileRef.current.settings.crashPhotoEnabled !== false;
     profileRef.current = profile;
 
-    const actVehId = testDriveRef.current?.vehicleId ?? profile.selectedVehicleId;
+    const actVehId = resolveEffectiveVehicleId(
+      profile,
+      testDriveRef.current,
+      activeMissionRef.current,
+      missionVehicleRef.current
+    );
     const actMapId = testDriveRef.current?.mapId ?? profile.selectedMapId;
 
     setUiState((prev) => ({

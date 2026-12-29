@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   ImageBackground,
@@ -14,9 +14,13 @@ import { BlackGoldIcon } from '../components/BlackGoldIcon';
 import { VehicleCompositePreview } from '../components/VehicleCompositePreview';
 import { UI_ASSETS } from '../data/assets';
 import { MAPS } from '../data/maps';
-import { getVehicleById } from '../data/vehicles';
+import {
+  QARPIZ_CARGO_ROSTER,
+  getDefaultQarpizVehicleId,
+  getVehicleById,
+} from '../data/vehicles';
 import { MAPS_ART_DATA } from '../game/mapsArtData';
-import type { MissionId, SavedProfile } from '../types/game';
+import type { MissionId, SavedProfile, VehicleId } from '../types/game';
 import { getDailyMissionRewardStatus } from '../utils/storage';
 
 const MELON_STAR_MILESTONES = [10, 25, 50] as const;
@@ -24,7 +28,11 @@ const MELON_STAR_MILESTONES = [10, 25, 50] as const;
 interface EventsScreenProps {
   profile: SavedProfile;
   onStartFreeDrive: () => void;
-  onStartMission: (missionId: MissionId) => void;
+  onStartMission: (
+    missionId: MissionId,
+    overrideVehicleId?: VehicleId,
+    isTestDrive?: boolean
+  ) => void;
   onChangeVehicle: () => void;
   onOpenSettings: () => void;
   onReturnHome: () => void;
@@ -45,6 +53,14 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
   const insets = useSafeAreaInsets();
   const carouselRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollXRef = useRef(0);
+  const [selectedCargoId, setSelectedCargoId] = useState<VehicleId>(() =>
+    getDefaultQarpizVehicleId(
+      profile.selectedVehicleId,
+      profile.unlockedVehicles
+    )
+  );
+  const selectedCargoUnlocked =
+    profile.unlockedVehicles.includes(selectedCargoId);
 
   const activeVehicle = getVehicleById(profile.selectedVehicleId);
   const dailyMissionStatus = getDailyMissionRewardStatus(profile);
@@ -418,9 +434,51 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               </View>
 
               <Text style={styles.cardDesc} numberOfLines={2}>
-                10 qarpızla yola çıx! Hər 500m bazarda sat (1.0× → 3.5×) və ya
-                risk edib növbəti bazara davam et!
+                Yoldan qarpız yığ, baqajda qoru! Hər 500m bazarda sat (1.0× →
+                3.5×) və ya risk edib davam et!
               </Text>
+
+              {/* Dedicated 3-Vehicle Cargo Selector (4 / 8 / 20 qarpız) */}
+              <View style={styles.cargoRosterRow}>
+                {QARPIZ_CARGO_ROSTER.map((cargo) => {
+                  const isSel = selectedCargoId === cargo.vehicleId;
+                  const isUnlocked = profile.unlockedVehicles.includes(
+                    cargo.vehicleId
+                  );
+                  return (
+                    <Pressable
+                      key={cargo.vehicleId}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${cargo.shortLabel} (${cargo.capacity} qarpız)`}
+                      onPress={() => setSelectedCargoId(cargo.vehicleId)}
+                      style={({ pressed }) => [
+                        styles.cargoChip,
+                        isSel && styles.cargoChipSelected,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <View style={styles.cargoPreviewWrap}>
+                        <VehicleCompositePreview
+                          vehicleId={cargo.vehicleId}
+                          width={54}
+                          showDriver={false}
+                        />
+                      </View>
+                      <Text style={styles.cargoName} numberOfLines={1}>
+                        {cargo.shortLabel}
+                      </Text>
+                      <View style={styles.cargoCapRow}>
+                        <Text style={styles.cargoCapText}>
+                          🍉 {cargo.capacity}
+                        </Text>
+                        {!isUnlocked ? (
+                          <Text style={styles.cargoLockTag}>Test</Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
               {/* Best Delivered + 3-Star Milestones (10 / 25 / 50) */}
               <View style={styles.infoBox}>
@@ -459,39 +517,31 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 </View>
               </View>
 
-              <View style={styles.rewardLine}>
-                <View style={styles.coinRewardPill}>
-                  <Image
-                    source={UI_ASSETS.pickupCoin}
-                    fadeDuration={0}
-                    resizeMode="contain"
-                    style={styles.smallIcon}
-                  />
-                  <Text style={styles.coinRewardText}>
-                    {dailyMissionStatus.hasFullReward
-                      ? '1.0× – 3.5× Bazar Qiyməti'
-                      : '35% Qəpik (Gündəlik Limit)'}
-                  </Text>
-                </View>
-                {dailyMissionStatus.hasFullReward ? (
-                  <View style={styles.bgRewardPill}>
-                    <BlackGoldIcon size={13} />
-                    <Text style={styles.bgRewardText}>1000m+ Bonus</Text>
-                  </View>
-                ) : null}
-              </View>
-
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Qarpız Yolu Başla"
-                onPress={() => onStartMission('mission_watermelon')}
+                onPress={() =>
+                  onStartMission(
+                    'mission_watermelon',
+                    selectedCargoId,
+                    !selectedCargoUnlocked
+                  )
+                }
                 style={({ pressed }) => [
                   styles.startBtn,
-                  { backgroundColor: '#22C55E' },
+                  {
+                    backgroundColor: selectedCargoUnlocked
+                      ? '#22C55E'
+                      : '#F59E0B',
+                  },
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.startBtnText}>🍉 Yola Çıx ▶</Text>
+                <Text style={styles.startBtnText}>
+                  {selectedCargoUnlocked
+                    ? '🍉 Yola Çıx ▶'
+                    : '🍉 Test Sürüşü ▶'}
+                </Text>
               </Pressable>
             </View>
 
@@ -1036,6 +1086,55 @@ const styles = StyleSheet.create({
     color: '#FEF08A',
     fontSize: 16,
     fontWeight: '900',
+  },
+  cargoRosterRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  cargoChip: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 15, 28, 0.85)',
+    borderColor: 'rgba(148, 163, 184, 0.3)',
+    borderWidth: 1.2,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    paddingVertical: 5,
+    alignItems: 'center',
+    gap: 2,
+  },
+  cargoChipSelected: {
+    backgroundColor: 'rgba(20, 83, 45, 0.72)',
+    borderColor: '#4ADE80',
+    borderWidth: 1.8,
+  },
+  cargoPreviewWrap: {
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cargoName: {
+    color: '#F8FAFC',
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  cargoCapRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  cargoCapText: {
+    color: '#86EFAC',
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  cargoLockTag: {
+    color: '#FDE047',
+    fontSize: 9,
+    fontWeight: '900',
+    backgroundColor: 'rgba(217, 119, 6, 0.3)',
+    borderRadius: 4,
+    paddingHorizontal: 3.5,
+    paddingVertical: 0.5,
   },
   pressed: {
     opacity: 0.84,

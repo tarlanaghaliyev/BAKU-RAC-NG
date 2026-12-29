@@ -370,7 +370,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </Text>
           </View>
 
-          {/* Row 4 (Qarpız Yolu only): Cargo Counter (🍉 remaining/10) */}
+          {/* Row 4 (Qarpız Yolu only): Cargo Counter (🍉 remaining / capacity) */}
           {uiState.activeMissionId === 'mission_watermelon' ? (
             <View
               pointerEvents="none"
@@ -381,9 +381,12 @@ export const GameHud: React.FC<GameHudProps> = ({
               <Text
                 style={{
                   color:
-                    (uiState.missionHud?.melonsLeft ?? 10) <= 3
+                    (uiState.missionHud?.melonsLeft ?? 2) === 0
                       ? '#FCA5A5'
-                      : '#86EFAC',
+                      : (uiState.missionHud?.melonsLeft ?? 2) >=
+                          (uiState.missionHud?.melonsMax ?? 8)
+                        ? '#FDE047'
+                        : '#86EFAC',
                   fontSize: 14.5,
                   fontWeight: '900',
                   fontVariant: ['tabular-nums'],
@@ -392,8 +395,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   textShadowRadius: 4,
                 }}
               >
-                {uiState.missionHud?.melonsLeft ?? 10}/
-                {uiState.missionHud?.melonsMax ?? 10}
+                {uiState.missionHud?.melonsLeft ?? 2} /{' '}
+                {uiState.missionHud?.melonsMax ?? 8}
               </Text>
             </View>
           ) : null}
