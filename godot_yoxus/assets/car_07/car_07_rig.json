@@ -1,0 +1,137 @@
+{
+  "vehicle_id": "car_07",
+  "name": "Klassik 07",
+  "pixels_per_meter": 200.0,
+  "chassis_image": {
+    "path": "res://assets/car_07/chassis.png",
+    "width_px": 1024,
+    "height_px": 512,
+    "ortho_scale_m": 5.12
+  },
+  "sprites": {
+    "chassis": "res://assets/car_07/chassis.png",
+    "wheel": "res://assets/car_07/wheel.png",
+    "roof_rack": "res://assets/car_07/roof_rack.png",
+    "driver_torso": "res://assets/car_07/driver_torso.png",
+    "driver_head": "res://assets/car_07/driver_head.png",
+    "watermelon": "res://assets/car_07/watermelon.png"
+  },
+  "wheel_radius_m": 0.34,
+  "wheel_radius_px": 68.0,
+  "anchors": {
+    "rear_wheel_center": {
+      "normalized": [
+        0.25977,
+        0.71094
+      ],
+      "pixel": [
+        266.0,
+        364.0
+      ],
+      "local_offset_px": [
+        -246.0,
+        108.0
+      ],
+      "world_m": [
+        -1.23,
+        0.0,
+        0.34
+      ]
+    },
+    "front_wheel_center": {
+      "normalized": [
+        0.74023,
+        0.71094
+      ],
+      "pixel": [
+        758.0,
+        364.0
+      ],
+      "local_offset_px": [
+        246.0,
+        108.0
+      ],
+      "world_m": [
+        1.23,
+        0.0,
+        0.34
+      ]
+    },
+    "rack_anchor": {
+      "normalized": [
+        0.45312,
+        0.27344
+      ],
+      "pixel": [
+        464.0,
+        140.0
+      ],
+      "local_offset_px": [
+        -48.0,
+        -116.0
+      ],
+      "world_m": [
+        -0.24,
+        0.0,
+        1.46
+      ]
+    },
+    "rack_center": {
+      "normalized": [
+        0.45312,
+        0.23438
+      ],
+      "pixel": [
+        464.0,
+        120.0
+      ],
+      "local_offset_px": [
+        -48.0,
+        -136.0
+      ],
+      "world_m": [
+        -0.24,
+        0.0,
+        1.56
+      ]
+    },
+    "driver_torso_anchor": {
+      "normalized": [
+        0.46094,
+        0.44531
+      ],
+      "pixel": [
+        472.0,
+        228.0
+      ],
+      "local_offset_px": [
+        -40.0,
+        -28.0
+      ],
+      "world_m": [
+        -0.2,
+        0.0,
+        1.02
+      ]
+    },
+    "driver_head_pivot": {
+      "normalized": [
+        0.46094,
+        0.35938
+      ],
+      "pixel": [
+        472.0,
+        184.0
+      ],
+      "local_offset_px": [
+        -40.0,
+        -72.0
+      ],
+      "world_m": [
+        -0.2,
+        0.0,
+        1.24
+      ]
+    }
+  }
+}
