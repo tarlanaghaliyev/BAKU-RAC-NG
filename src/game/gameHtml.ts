@@ -1103,6 +1103,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       weddingTimeLeft = 45.0;
       weddingHoldTime = 0.0;
       weddingHornBubbles = [];
+      nitroFlameLevel = 0;
 
       spawnWorldAhead(car.x + 190);
     }
@@ -1116,6 +1117,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     var weddingTimeLeft = 45.0;
     var weddingHoldTime = 0.0;
     var weddingHornBubbles = [];
+    var nitroFlameLevel = 0;
 
     function snapshotPrevState() {
       prevCar.x = car.x; prevCar.y = car.y; prevCar.angle = car.angle;
@@ -1126,8 +1128,18 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
     function capturePolaroidSnapshot() {
       try {
+        // Frame camera cleanly onto the vehicle & road with zero shake before synchronous capture
+        var savedCamX = cam.x, savedCamY = cam.y, savedZoom = cam.zoom, savedShake = cam.shake;
+        var gSnap = terrainHeight(car.x);
+        cam.x = car.x + 0.9;
+        cam.y = Math.max(car.y + 0.45, gSnap + 1.05);
+        cam.zoom = 0.96;
+        cam.shake = 0;
+        snapshotPrevState();
         render(1.0);
-        return canvas.toDataURL('image/jpeg', 0.72);
+        var uri = canvas.toDataURL('image/jpeg', 0.72);
+        cam.x = savedCamX; cam.y = savedCamY; cam.zoom = savedZoom; cam.shake = savedShake;
+        return uri;
       } catch (e) {
         return '';
       }
@@ -1421,16 +1433,25 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         nitroActive = turboRemaining > 0 && !isGameOver;
         nitroCharge = maxTurboDuration > 0 ? Math.min(100, (turboRemaining / maxTurboDuration) * 100) : 0;
       }
-      var turboMul = nitroActive ? 1.62 : 1.0;
+      var turboMul = nitroActive ? 1.48 : 1.0;
+
+      // Smooth nitro exhaust ignition ramp (~150ms) and soft fade-out (~220ms)
+      if (nitroActive && fuel > 0 && !isGameOver) {
+        nitroFlameLevel = Math.min(1, nitroFlameLevel + dt / 0.15);
+      } else {
+        nitroFlameLevel = Math.max(0, nitroFlameLevel - dt / 0.22);
+      }
 
       var throttleOn = !isGameOver && controls.throttle === 1;
       var brakeOn = !isGameOver && controls.brake === 1;
+      // Standalone or simultaneous: holding Çay Nitro drives forward even if Gas isn't pressed
+      var driveThrottle = throttleOn || (nitroActive && fuel > 0 && !isGameOver);
 
       if (!isGameOver) {
         var speedKmhNow = Math.abs(car.vx) * 3.6;
         var passiveFuelMul = (activeConfig.passiveBonus && activeConfig.passiveBonus.fuelBurnMultiplier) || 1.0;
         var drain;
-        if (throttleOn) {
+        if (driveThrottle) {
           drain = P.fuelThrottleDrain;
         } else if (speedKmhNow < 3.0) {
           drain = 0.2 * passiveFuelMul;
@@ -1450,20 +1471,46 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
-      var rRes = stepWheel(rearWheel, P.rearMountX, P.rearDriveShare, 1.0, throttleOn, brakeOn, turboMul, dt);
-      var fRes = stepWheel(frontWheel, P.frontMountX, P.frontDriveShare, 1.0, throttleOn, brakeOn, turboMul, dt);
+      var rRes = stepWheel(rearWheel, P.rearMountX, P.rearDriveShare, 1.0, driveThrottle, brakeOn, turboMul, dt);
+      var fRes = stepWheel(frontWheel, P.frontMountX, P.frontDriveShare, 1.0, driveThrottle, brakeOn, turboMul, dt);
 
       var totalFx = rRes.fx + fRes.fx;
       var totalFy = rRes.fy + fRes.fy + P.mass * GRAVITY;
       var totalTorque = rRes.torque + fRes.torque;
 
-      // Strong Çay Nitro forward thrust surge (+55% punch on steep climbs!)
-      if (nitroActive && fuel > 0 && !isGameOver) {
+      // Sensible per-class nitro speed cap (~92–125 km/h max, ~110–125 km/h for sport cars)
+      var maxNitroSpeed = Math.min(34.7, Math.max(25.5, P.maxForwardSpeed * 1.38));
+
+      // Strong Çay Nitro forward thrust (works standalone OR simultaneously with Gas, tapered near cap)
+      if (nitroFlameLevel > 0.05 && fuel > 0 && !isGameOver) {
         var nCos = Math.cos(car.angle);
         var nSin = Math.sin(car.angle);
-        var nitroThrust = P.mass * 7.4;
+        var speedRatio = car.vx / maxNitroSpeed;
+        var capTaper = speedRatio < 0.85 ? 1.0 : Math.max(0, (1.02 - speedRatio) / 0.17);
+        var nitroThrust = P.mass * 7.2 * nitroFlameLevel * capTaper;
         totalFx += nCos * nitroThrust;
-        totalFy += nSin * nitroThrust * 0.55;
+        totalFy += nSin * nitroThrust * 0.5;
+
+        // Continuous world-space exhaust embers + warm heat-smoke puffs
+        var emitRate = lowFpsMode ? 0.35 : 0.72;
+        if (Math.random() < emitRate * nitroFlameLevel) {
+          var tailX = car.x - nCos * 1.55 - nSin * 0.08;
+          var tailY = car.y - nSin * 1.55 + nCos * 0.08;
+          var isEmber = Math.random() < 0.62;
+          spawnParticle(
+            tailX + (Math.random() - 0.5) * 0.14,
+            tailY + (Math.random() - 0.5) * 0.14,
+            car.vx * 0.35 - nCos * (5.2 + Math.random() * 4.5),
+            car.vy * 0.35 - nSin * 4.2 + (Math.random() - 0.5) * 1.8,
+            isEmber ? (2.2 + Math.random() * 2.2) : (5.5 + Math.random() * 4.5),
+            isEmber
+              ? (Math.random() < 0.5 ? '#FDE047' : '#FB923C')
+              : 'rgba(255, 224, 178, 0.34)',
+            isEmber ? (0.28 + Math.random() * 0.22) : (0.45 + Math.random() * 0.25),
+            isEmber ? 0.22 : -0.18,
+            false
+          );
+        }
       }
 
       var airborne = !rearWheel.grounded && !frontWheel.grounded;
@@ -1475,10 +1522,10 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       }
 
       if (airborne && !isGameOver) {
-        if (throttleOn) totalTorque += P.airPitchTorque;
+        if (driveThrottle) totalTorque += P.airPitchTorque;
         if (brakeOn) totalTorque -= P.airPitchTorque;
       } else if (!isGameOver) {
-        if (throttleOn && !frontWheel.grounded) {
+        if (driveThrottle && !frontWheel.grounded) {
           var wheelieAirMul = activeConfig.riderType === 'moto' && car.angle > 0.52 ? 0.14 : 0.42;
           totalTorque += P.airPitchTorque * wheelieAirMul;
         }
@@ -1494,6 +1541,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
       car.vx += (totalFx / P.mass) * dt;
       car.vy += (totalFy / P.mass) * dt;
+      if (car.vx > maxNitroSpeed) {
+        car.vx = maxNitroSpeed;
+      }
       car.omega += (totalTorque / P.inertia) * dt;
 
       if (car.omega > P.maxOmega) car.omega = P.maxOmega;
@@ -1807,7 +1857,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
                 AudioEngine.playBump(0.85);
                 cam.shake = Math.max(cam.shake, 0.22);
                 if (intactCount > 0) {
-                  addPopup(car.x, car.y + 2.2, '🍉 QARPİZ DÜŞDÜ! ' + intactCount + ' qaldı', '#FCA5A5', 1.15, true);
+                  addPopup(car.x, car.y + 2.2, '🍉 QARPIZ DÜŞDÜ! ' + intactCount + ' qaldı', '#FCA5A5', 1.15, true);
                 } else {
                   addPopup(car.x, car.y + 2.2, '🍉 BÜTÜN QARPIZLAR DÜŞDÜ!', '#F87171', 1.2, true);
                   triggerGameOver('MISSION_FAILED', {
@@ -1897,7 +1947,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
           weddingTimeLeft = Math.max(0, weddingTimeLeft - dt);
           var gapM = weddingCar.x - car.x;
-          if (Math.abs(gapM) <= 25) {
+          if (Math.abs(gapM) <= 35) {
             weddingHoldTime += dt;
             if (weddingHoldTime >= 3.0) {
               runCoins += 800;
@@ -1971,17 +2021,26 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
-      // Dynamic Speed Look-Ahead & Subtle Zoom-Out (40 -> 110 km/h) so players read upcoming hills & bridges clearly
+      // Dynamic Speed Look-Ahead & Jump-Aware Zoom-Out so the road surface NEVER drops off the bottom edge
       var spdKmhNow = Math.abs(car.vx) * 3.6;
       var speedT = Math.max(0, Math.min(1, (spdKmhNow - 40) / 70));
       var speedEase = speedT * speedT * (3 - 2 * speedT);
+      var groundAtCar = terrainHeight(car.x);
+      var airAltitude = Math.max(0, car.y - groundAtCar - 1.1);
+      var jumpZoomOut = Math.min(0.28, airAltitude * 0.055);
       var lookAhead = Math.max(2.1, Math.min(4.85, 2.2 + car.vx * 0.095 + speedEase * 1.35));
       cam.x += (car.x + lookAhead - cam.x) * Math.min(1, 5.2 * dt);
-      cam.y += (car.y + 0.65 + Math.max(-0.4, Math.min(1.4, car.vy * 0.07)) - cam.y) * Math.min(1, 4.8 * dt);
-      var targetZoom = nitroActive
+      // Blend camera Y between car and ground on big jumps so road stays clearly visible
+      var desiredCamY =
+        airAltitude > 0.6
+          ? groundAtCar + 1.0 + airAltitude * 0.56
+          : car.y + 0.65 + Math.max(-0.4, Math.min(1.1, car.vy * 0.055));
+      cam.y += (desiredCamY - cam.y) * Math.min(1, 5.4 * dt);
+      var baseZoom = nitroActive
         ? Math.min(0.86, 1.0 - speedEase * 0.14 - 0.03)
         : 1.0 - speedEase * 0.14;
-      cam.zoom += (targetZoom - cam.zoom) * Math.min(1, 2.8 * dt);
+      var targetZoom = Math.max(0.64, baseZoom - jumpZoomOut);
+      cam.zoom += (targetZoom - cam.zoom) * Math.min(1, 3.4 * dt);
       cam.shake = Math.max(0, cam.shake - dt * 1.65);
 
       spawnWorldAhead(car.x + 185);
@@ -1991,7 +2050,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         activeConfig.surfaceType === 'dirt' || activeConfig.surfaceType === 'mud' ||
         activeConfig.surfaceType === 'snow' || activeConfig.surfaceType === 'cobble';
       AudioEngine.updateContinuous(
-        car.vx, P.maxForwardSpeed, throttleOn, brakeOn,
+        car.vx, P.maxForwardSpeed, driveThrottle, brakeOn,
         nitroActive, windStrength,
         rearWheel.grounded || frontWheel.grounded, onLoose,
         isGameOver, isPaused
@@ -2011,13 +2070,13 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             targetDistance: MELON_TARGET_DIST,
           };
         } else if (activeConfig.missionId === 'mission_wedding') {
-          var wGap = Math.max(0, Math.round(weddingCar.x - car.x));
+          var wDelta = Math.round(weddingCar.x - car.x);
           missionHudPayload = {
             missionId: 'mission_wedding',
-            convoyDistance: wGap,
+            convoyDistance: wDelta,
             timeRemaining: Number(weddingTimeLeft.toFixed(1)),
             holdProgress: Number(weddingHoldTime.toFixed(2)),
-            inConvoyZone: Math.abs(weddingCar.x - car.x) <= 25,
+            inConvoyZone: Math.abs(weddingCar.x - car.x) <= 35,
           };
         }
         postToRN({
@@ -2844,14 +2903,66 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       ctx.closePath();
       ctx.fill();
 
-      // 3. Clean animated tailpipe flame during Armudu Tea Nitro (zero orbiting elements)
-      if (nitroActive && !isGameOver) {
-        var flameImg = getImg('fx_nitro_flame');
-        var flW = spriteW * (0.42 + Math.sin(simTime * 46) * 0.08);
-        var flH = flW * 0.52;
-        var exX = spriteLeft - flW * 0.78;
-        var exY = spriteTop + spriteH * 0.74 - flH * 0.5;
-        if (flameImg) ctx.drawImage(flameImg, exX, exY, flW, flH);
+      // 3. Living Dynamic Multi-Layer Procedural Exhaust Jet (smooth ramp-in/fade-out, zero static sprite)
+      if (nitroFlameLevel > 0.01 && !isGameOver) {
+        var speedFactor = Math.min(1.35, 0.72 + Math.abs(car.vx) * 0.028 + gaugeRpm * 0.28);
+        var flick1 = 0.88 + Math.sin(simTime * 68) * 0.14 + Math.cos(simTime * 113) * 0.08;
+        var flick2 = 0.92 + Math.sin(simTime * 91 + 1.4) * 0.12;
+        var wobbleY = Math.sin(simTime * 79) * 2.4 * nitroFlameLevel;
+        var jetLen = spriteW * (0.56 * speedFactor * nitroFlameLevel * flick1);
+        var jetH = Math.max(8, spriteH * 0.19 * nitroFlameLevel * flick2);
+        var pipeX = spriteLeft + spriteW * 0.03;
+        var pipeY = spriteTop + spriteH * 0.74;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = Math.min(1, nitroFlameLevel * 1.15);
+
+        // Layer 1: Golden-orange outer plasma tongue
+        var outerGrad = ctx.createLinearGradient(pipeX, pipeY, pipeX - jetLen * 1.15, pipeY);
+        outerGrad.addColorStop(0, 'rgba(255, 180, 40, 0.95)');
+        outerGrad.addColorStop(0.45, 'rgba(249, 115, 22, 0.72)');
+        outerGrad.addColorStop(0.82, 'rgba(234, 88, 12, 0.26)');
+        outerGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+        ctx.fillStyle = outerGrad;
+        ctx.beginPath();
+        ctx.moveTo(pipeX, pipeY - jetH * 0.55);
+        ctx.quadraticCurveTo(pipeX - jetLen * 0.52, pipeY - jetH * 0.82 + wobbleY * 0.5, pipeX - jetLen * 1.15, pipeY + wobbleY);
+        ctx.quadraticCurveTo(pipeX - jetLen * 0.52, pipeY + jetH * 0.82 + wobbleY * 0.5, pipeX, pipeY + jetH * 0.55);
+        ctx.closePath();
+        ctx.fill();
+
+        // Layer 2: Glowing cyan / amber mid-jet
+        var midLen = jetLen * 0.76 * flick2;
+        var midH = jetH * 0.62;
+        var midGrad = ctx.createLinearGradient(pipeX, pipeY, pipeX - midLen, pipeY);
+        midGrad.addColorStop(0, 'rgba(125, 211, 252, 0.95)');
+        midGrad.addColorStop(0.38, 'rgba(253, 224, 71, 0.88)');
+        midGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        ctx.fillStyle = midGrad;
+        ctx.beginPath();
+        ctx.moveTo(pipeX, pipeY - midH * 0.5);
+        ctx.quadraticCurveTo(pipeX - midLen * 0.55, pipeY - midH * 0.68 - wobbleY * 0.35, pipeX - midLen, pipeY - wobbleY * 0.45);
+        ctx.quadraticCurveTo(pipeX - midLen * 0.55, pipeY + midH * 0.68 - wobbleY * 0.35, pipeX, pipeY + midH * 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Layer 3: Bright white-hot inner core
+        var coreLen = jetLen * 0.42;
+        var coreH = jetH * 0.32;
+        var coreGrad = ctx.createLinearGradient(pipeX, pipeY, pipeX - coreLen, pipeY);
+        coreGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+        coreGrad.addColorStop(0.65, 'rgba(224, 242, 254, 0.85)');
+        coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.moveTo(pipeX, pipeY - coreH * 0.5);
+        ctx.quadraticCurveTo(pipeX - coreLen * 0.5, pipeY - coreH * 0.55, pipeX - coreLen, pipeY);
+        ctx.quadraticCurveTo(pipeX - coreLen * 0.5, pipeY + coreH * 0.55, pipeX, pipeY + coreH * 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
       }
 
       var isMotoRider = activeConfig.riderType === 'moto';
@@ -3446,6 +3557,25 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText('🎊 KARVAN ▸ ' + aheadM + 'm', badgeX - 54, badgeY);
+          ctx.restore();
+        } else if (weddingCar.x - car.x < -35 && !isGameOver) {
+          // Left-edge directional badge when player overtook the wedding convoy
+          var behindM = Math.abs(Math.round(weddingCar.x - car.x));
+          var lBadgeX = 16;
+          var lBadgeY = height * 0.42;
+          ctx.save();
+          ctx.fillStyle = 'rgba(127, 29, 29, 0.92)';
+          ctx.strokeStyle = '#F87171';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(lBadgeX, lBadgeY - 16, 188, 32, 10);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#FEE2E2';
+          ctx.font = '900 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('⬅️ KARVAN GERİDƏ: ' + behindM + 'm (Yavaşla!)', lBadgeX + 94, lBadgeY);
           ctx.restore();
         }
 

@@ -268,8 +268,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <View style={{ alignItems: 'center', gap: 4 }}>
                   <View
                     style={{
-                      backgroundColor: 'rgba(42, 24, 12, 0.92)',
-                      borderColor: '#F59E0B',
+                      backgroundColor:
+                        (uiState.missionHud?.convoyDistance ?? 120) < -35
+                          ? 'rgba(127, 29, 29, 0.92)'
+                          : 'rgba(42, 24, 12, 0.92)',
+                      borderColor:
+                        (uiState.missionHud?.convoyDistance ?? 120) < -35
+                          ? '#F87171'
+                          : '#F59E0B',
                       borderWidth: 1.2,
                       borderRadius: 8,
                       paddingHorizontal: 10,
@@ -278,15 +284,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                   >
                     <Text
                       style={{
-                        color: '#FEF3C7',
+                        color:
+                          (uiState.missionHud?.convoyDistance ?? 120) < -35
+                            ? '#FEE2E2'
+                            : '#FEF3C7',
                         fontSize: 11,
                         fontWeight: '900',
                         letterSpacing: 0.4,
                       }}
                     >
-                      🎊 Karvana məsafə:{' '}
-                      {Math.max(0, Math.round(uiState.missionHud?.convoyDistance ?? 120))}m · ⏱️{' '}
-                      {Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45))}s
+                      {(uiState.missionHud?.convoyDistance ?? 120) < -35
+                        ? `⬅️ KARVAN GERİDƏ: ${Math.abs(Math.round(uiState.missionHud?.convoyDistance ?? 0))}m (Yavaşla!) · ⏱️ ${Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45))}s`
+                        : `🎊 Karvana məsafə: ${Math.max(0, Math.round(uiState.missionHud?.convoyDistance ?? 120))}m · ⏱️ ${Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45))}s`}
                     </Text>
                   </View>
                   {uiState.missionHud?.inConvoyZone ? (
@@ -378,12 +387,6 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {/* TOP-RIGHT: Minimalist Fullscreen (Web), Camera (📷) & Pause (⏸) — keeps the sky clean! */}
         <View pointerEvents="box-none" style={styles.rightZone}>
-          {uiState.showDebugFps ? (
-            <View style={styles.fpsLiveBadge}>
-              <Text style={styles.fpsLiveText}>{uiState.fps} FPS</Text>
-            </View>
-          ) : null}
-
           {Platform.OS === 'web' && onToggleFullscreen ? (
             <Pressable
               accessibilityRole="button"
@@ -425,7 +428,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </View>
       </View>
 
-      {/* Pause Modal (FASILƏ) holding Qaraj, Ayarlar, Səs, FPS, Yenidən, Ana Menyu */}
+      {/* Pause Modal (FASILƏ) holding Qaraj, Ayarlar, Səs, Yenidən, Ana Menyu */}
       {isPaused && !uiState.isGameOver ? (
         <View style={styles.modalBackdrop}>
           <View style={styles.pauseCard}>
@@ -447,21 +450,6 @@ export const GameHud: React.FC<GameHudProps> = ({
               >
                 <Text style={styles.pauseToggleText}>
                   {uiState.soundEnabled ? '🔊 Səs: Açıq' : '🔇 Səs: Bağlı'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="FPS göstəricisi"
-                onPress={onToggleDebugFps}
-                style={({ pressed }) => [
-                  styles.pauseToggleBtn,
-                  uiState.showDebugFps && styles.fpsButtonActive,
-                  pressed && styles.buttonPressed,
-                ]}
-              >
-                <Text style={styles.pauseToggleText}>
-                  {uiState.showDebugFps ? `FPS: ${uiState.fps}` : 'FPS: Bağlı'}
                 </Text>
               </Pressable>
 

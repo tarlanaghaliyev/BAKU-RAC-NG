@@ -777,7 +777,7 @@ export const VEHICLES: VehicleDefinition[] = [
   },
   {
     id: 'car_m4',
-    name: 'Sport Kupe M4',
+    name: 'Turkuaz Sport Kupe',
     subtitle: 'Super Sport (AWD)',
     description: 'Ən sürətli asfalt canavarı: +30% Armudu Nitro və maksimum sürət.',
     unlockCost: 22000,
@@ -823,7 +823,7 @@ export const VEHICLES: VehicleDefinition[] = [
   },
   {
     id: 'car_gclass',
-    name: 'Qara G-Klass',
+    name: 'Qara Dağ Cip 4x4',
     subtitle: 'V8 4x4 Kralı (AWD)',
     description: 'Palçıq və qara tam immunitet, V8 maksimal dartı və kral sabitliyi.',
     unlockCost: 28000,

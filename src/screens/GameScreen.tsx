@@ -770,7 +770,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         const actMapId =
           testDriveRef.current?.mapId ?? nextProfile.selectedMapId;
-        const mapBest = nextProfile.bestDistanceByMap[actMapId] ?? bestRunDist;
+        const mapBest = Math.max(
+          nextProfile.bestDistanceByMap[actMapId] ?? 0,
+          bestRunDist
+        );
 
         setUiState((prev) => ({
           ...prev,
@@ -785,8 +788,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           isNewRecord: prev.isGameOver ? prev.isNewRecord : isNewRecord,
           snapshotUri: snapshotUri ?? prev.snapshotUri,
           selectedPlate: nextProfile.selectedPlate,
-          distance: prev.isGameOver ? prev.distance : distance,
-          bestDistance: mapBest,
+          distance: prev.isGameOver ? prev.distance : bestRunDist,
+          bestDistance: Math.max(prev.bestDistance, mapBest),
           runCoins,
           runBlackGold: finalRunBG,
           totalBlackGold: nextProfile.blackGold,
@@ -1065,35 +1068,34 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             WEB_NO_SELECT_STYLE as object,
           ]}
         >
-          {/* Bottom-Left Brake Pedal: ƏYLƏC */}
-          <View
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel="ƏYLƏC"
-            {...webContextMenuGuard}
-            onStartShouldSetResponder={() => true}
-            onMoveShouldSetResponder={() => true}
-            onResponderTerminationRequest={() => false}
-            onResponderGrant={() => setBrakePedal(true)}
-            onResponderRelease={() => setBrakePedal(false)}
-            onResponderTerminate={() => setBrakePedal(false)}
-            style={[
-              styles.pedalHitArea,
-              brakeActive && styles.pedalPressed,
-              WEB_NO_SELECT_STYLE as object,
-            ]}
-          >
-            <Image
-              source={UI_ASSETS.pedalBrake}
-              pointerEvents="none"
-              fadeDuration={0}
-              resizeMode="contain"
-              style={styles.brakePedalImage}
-            />
-          </View>
-
-          {/* Bottom-Right Controls: Optional Manual Çay Nitro + Gas Pedal */}
+          {/* Bottom-Left Controls: Brake Pedal (ƏYLƏC) + Ergonomic Left-Side Manual Çay Nitro */}
           <View pointerEvents="box-none" style={styles.rightControlsGroup}>
+            <View
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel="ƏYLƏC"
+              {...webContextMenuGuard}
+              onStartShouldSetResponder={() => true}
+              onMoveShouldSetResponder={() => true}
+              onResponderTerminationRequest={() => false}
+              onResponderGrant={() => setBrakePedal(true)}
+              onResponderRelease={() => setBrakePedal(false)}
+              onResponderTerminate={() => setBrakePedal(false)}
+              style={[
+                styles.pedalHitArea,
+                brakeActive && styles.pedalPressed,
+                WEB_NO_SELECT_STYLE as object,
+              ]}
+            >
+              <Image
+                source={UI_ASSETS.pedalBrake}
+                pointerEvents="none"
+                fadeDuration={0}
+                resizeMode="contain"
+                style={styles.brakePedalImage}
+              />
+            </View>
+
             {profile.settings.manualNitro ? (
               <View pointerEvents="box-none" style={{ alignItems: 'center', justifyContent: 'center' }}>
                 {nitroReadyToPulse ? (
@@ -1158,33 +1160,33 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </View>
               </View>
             ) : null}
+          </View>
 
-            {/* Bottom-Right Gas Pedal: QAZ */}
-            <View
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel="QAZ"
-              {...webContextMenuGuard}
-              onStartShouldSetResponder={() => true}
-              onMoveShouldSetResponder={() => true}
-              onResponderTerminationRequest={() => false}
-              onResponderGrant={() => setThrottlePedal(true)}
-              onResponderRelease={() => setThrottlePedal(false)}
-              onResponderTerminate={() => setThrottlePedal(false)}
-              style={[
-                styles.pedalHitArea,
-                throttleActive && styles.pedalPressed,
-                WEB_NO_SELECT_STYLE as object,
-              ]}
-            >
-              <Image
-                source={UI_ASSETS.pedalGas}
-                pointerEvents="none"
-                fadeDuration={0}
-                resizeMode="contain"
-                style={styles.gasPedalImage}
-              />
-            </View>
+          {/* Bottom-Right Gas Pedal: QAZ */}
+          <View
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel="QAZ"
+            {...webContextMenuGuard}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={() => setThrottlePedal(true)}
+            onResponderRelease={() => setThrottlePedal(false)}
+            onResponderTerminate={() => setThrottlePedal(false)}
+            style={[
+              styles.pedalHitArea,
+              throttleActive && styles.pedalPressed,
+              WEB_NO_SELECT_STYLE as object,
+            ]}
+          >
+            <Image
+              source={UI_ASSETS.pedalGas}
+              pointerEvents="none"
+              fadeDuration={0}
+              resizeMode="contain"
+              style={styles.gasPedalImage}
+            />
           </View>
         </View>
       ) : null}
