@@ -99,6 +99,37 @@ export function getDailyLoginStatus(profile: SavedProfile): DailyLoginStatus {
   };
 }
 
+export const DAILY_FULL_MISSION_REWARD_LIMIT = 3;
+
+export interface DailyMissionRewardStatus {
+  dateKey: string;
+  completedToday: number;
+  remainingFull: number;
+  limit: number;
+  hasFullReward: boolean;
+}
+
+export function getDailyMissionRewardStatus(
+  profile: SavedProfile
+): DailyMissionRewardStatus {
+  const today = getTodayDateKey();
+  const completedToday =
+    profile.dailyMissionRewardDate === today
+      ? Math.max(0, Math.floor(profile.dailyMissionCompletions || 0))
+      : 0;
+  const remainingFull = Math.max(
+    0,
+    DAILY_FULL_MISSION_REWARD_LIMIT - completedToday
+  );
+  return {
+    dateKey: today,
+    completedToday,
+    remainingFull,
+    limit: DAILY_FULL_MISSION_REWARD_LIMIT,
+    hasFullReward: remainingFull > 0,
+  };
+}
+
 export function createDailyTasksForDate(dateKey: string): DailyTasksState {
   const tasks: DailyTaskItem[] = [
     {
@@ -155,6 +186,8 @@ export function createDefaultProfile(): SavedProfile {
     blackGold: 10,
     unlockedVipPlates: [],
     completedMissions: [],
+    dailyMissionRewardDate: null,
+    dailyMissionCompletions: 0,
     selectedVehicleId: 'car_07',
     selectedMapId: 'map_bulvar',
     selectedPlate: '10-YX-007',
@@ -350,11 +383,26 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
       )
     : [];
 
+  const todayKey = getTodayDateKey();
+  const dailyMissionRewardDate =
+    typeof raw.dailyMissionRewardDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(raw.dailyMissionRewardDate)
+      ? raw.dailyMissionRewardDate
+      : null;
+  const dailyMissionCompletions =
+    dailyMissionRewardDate === todayKey &&
+    typeof raw.dailyMissionCompletions === 'number' &&
+    Number.isFinite(raw.dailyMissionCompletions)
+      ? Math.max(0, Math.floor(raw.dailyMissionCompletions))
+      : 0;
+
   return {
     totalCoins: sanitizeDist(raw.totalCoins),
     blackGold,
     unlockedVipPlates,
     completedMissions,
+    dailyMissionRewardDate: dailyMissionRewardDate === todayKey ? todayKey : null,
+    dailyMissionCompletions,
     selectedVehicleId,
     selectedMapId,
     selectedPlate,

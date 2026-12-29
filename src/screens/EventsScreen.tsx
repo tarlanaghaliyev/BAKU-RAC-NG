@@ -14,6 +14,7 @@ import { VehicleCompositePreview } from '../components/VehicleCompositePreview';
 import { UI_ASSETS } from '../data/assets';
 import { getVehicleById } from '../data/vehicles';
 import type { MissionId, SavedProfile } from '../types/game';
+import { getDailyMissionRewardStatus } from '../utils/storage';
 
 export interface EventCardDefinition {
   id: MissionId;
@@ -94,6 +95,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
   const [expandedId, setExpandedId] = useState<MissionId | null>(null);
 
   const activeVehicle = getVehicleById(profile.selectedVehicleId);
+  const dailyMissionStatus = getDailyMissionRewardStatus(profile);
   const padTop = Math.max(insets.top, 10);
   const padBottom = Math.max(insets.bottom, 14);
   const padSide = Math.max(insets.left, insets.right, 18);
@@ -130,9 +132,32 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               <Text style={styles.backBtnText}>← Ana Menyu</Text>
             </Pressable>
             <View>
-              <Text style={styles.headerTitle}>ETKİNLİKLƏR</Text>
+              <View style={styles.titleBadgeRow}>
+                <Text style={styles.headerTitle}>ETKİNLİKLƏR</Text>
+                <View
+                  style={[
+                    styles.dailyCapBadge,
+                    !dailyMissionStatus.hasFullReward &&
+                      styles.dailyCapBadgeReduced,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.dailyCapBadgeText,
+                      !dailyMissionStatus.hasFullReward &&
+                        styles.dailyCapBadgeTextReduced,
+                    ]}
+                  >
+                    {dailyMissionStatus.hasFullReward
+                      ? `🎁 Gündəlik Tam Mükafat: ${dailyMissionStatus.remainingFull}/${dailyMissionStatus.limit}`
+                      : `⏳ Gündəlik Tam Mükafat: 0/${dailyMissionStatus.limit} (35% Qəpik)`}
+                  </Text>
+                </View>
+              </View>
               <Text style={styles.headerSubtitle}>
-                Xüsusi Azərbaycan rejimləri · İstənilən vaxt təkrar oyna
+                {dailyMissionStatus.hasFullReward
+                  ? 'İlk 3 tamamlama 100% Qəpik + Qara Qızıl verir · Hər gün yenilənir'
+                  : 'Bu günün tam mükafatları alındı — etkinliklər sərbəst oynanılır (35% qəpik)'}
               </Text>
             </View>
           </View>
@@ -270,7 +295,11 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 ) : null}
 
                 <View style={styles.rewardBox}>
-                  <Text style={styles.rewardLabel}>MÜKAFAT</Text>
+                  <Text style={styles.rewardLabel}>
+                    {dailyMissionStatus.hasFullReward
+                      ? 'MÜKAFAT (100% TAM)'
+                      : 'MÜKAFAT (35% GÜNDƏLİK REJİM)'}
+                  </Text>
                   <View style={styles.rewardValuesRow}>
                     <View style={styles.coinRewardPill}>
                       <Image
@@ -280,15 +309,21 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                         style={styles.rewardCoinIcon}
                       />
                       <Text style={styles.coinRewardText}>
-                        {ev.coinRewardLabel}
+                        {dailyMissionStatus.hasFullReward
+                          ? ev.coinRewardLabel
+                          : ev.id === 'mission_watermelon'
+                            ? '+315 Qəpik-ə qədər'
+                            : '+280 Qəpik'}
                       </Text>
                     </View>
-                    <View style={styles.bgRewardPill}>
-                      <BlackGoldIcon size={14} />
-                      <Text style={styles.bgRewardText}>
-                        {ev.blackGoldRewardLabel}
-                      </Text>
-                    </View>
+                    {dailyMissionStatus.hasFullReward ? (
+                      <View style={styles.bgRewardPill}>
+                        <BlackGoldIcon size={14} />
+                        <Text style={styles.bgRewardText}>
+                          {ev.blackGoldRewardLabel}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
 
@@ -352,11 +387,38 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
   },
+  titleBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   headerTitle: {
     color: '#FDE047',
     fontSize: 14.5,
     fontWeight: '900',
     letterSpacing: 1.1,
+  },
+  dailyCapBadge: {
+    backgroundColor: 'rgba(20, 83, 45, 0.78)',
+    borderColor: 'rgba(74, 222, 128, 0.68)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+  },
+  dailyCapBadgeReduced: {
+    backgroundColor: 'rgba(120, 53, 15, 0.72)',
+    borderColor: 'rgba(251, 191, 36, 0.65)',
+  },
+  dailyCapBadgeText: {
+    color: '#BBF7D0',
+    fontSize: 10.5,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  dailyCapBadgeTextReduced: {
+    color: '#FDE68A',
   },
   headerSubtitle: {
     color: '#94A3B8',

@@ -426,11 +426,27 @@ export default function App() {
           ? [...cur.completedMissions, completedMissionId]
           : cur.completedMissions;
 
+      const todayKey = getTodayDateKey();
+      const nextDailyMissionDate = completedMissionId
+        ? todayKey
+        : cur.dailyMissionRewardDate === todayKey
+          ? todayKey
+          : null;
+      const prevDailyMissionCount =
+        cur.dailyMissionRewardDate === todayKey
+          ? Math.max(0, cur.dailyMissionCompletions || 0)
+          : 0;
+      const nextDailyMissionCount = completedMissionId
+        ? prevDailyMissionCount + 1
+        : prevDailyMissionCount;
+
       const nextProfile: SavedProfile = {
         ...cur,
         totalCoins: cur.totalCoins + awardedCoins,
         blackGold: cur.blackGold + Math.max(0, finalRunBlackGold),
         completedMissions: nextCompletedMissions,
+        dailyMissionRewardDate: nextDailyMissionDate,
+        dailyMissionCompletions: nextDailyMissionCount,
         dailyTasks: {
           ...cur.dailyTasks,
           tasks: updatedTasks,

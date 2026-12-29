@@ -1342,7 +1342,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       var driveForce = 0;
       if (throttleOn && fuel > 0) {
         var spdFactor = Math.max(0, 1 - Math.max(0, vTan) / maxSpd);
-        var lowEndBoost = vTan < 4.5 ? 1.18 : 1.0;
+        var lowEndBoost = vTan < 4.8 ? (P.lowEndTorqueMul || 1.18) : 1.0;
         driveForce = P.enginePeakForce * driveShare * turboMul * lowEndBoost * (0.28 + 0.72 * spdFactor);
       } else if (brakeOn) {
         if (vTan > 0.65) {
@@ -1504,13 +1504,14 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       // Sensible per-class nitro speed cap (~92–125 km/h max, ~110–125 km/h for sport cars)
       var maxNitroSpeed = Math.min(34.7, Math.max(25.5, P.maxForwardSpeed * 1.38));
 
-      // Strong Çay Nitro forward thrust (works standalone OR simultaneously with Gas, tapered near cap)
+      // Strong Çay Nitro forward thrust (works standalone OR simultaneously with Gas, scaled per class)
       if (nitroFlameLevel > 0.05 && fuel > 0 && !isGameOver) {
         var nCos = Math.cos(car.angle);
         var nSin = Math.sin(car.angle);
         var speedRatio = car.vx / maxNitroSpeed;
         var capTaper = speedRatio < 0.85 ? 1.0 : Math.max(0, (1.02 - speedRatio) / 0.17);
-        var nitroThrust = P.mass * 7.2 * nitroFlameLevel * capTaper;
+        var nitroClassMul = P.nitroThrustMul || 1.0;
+        var nitroThrust = P.mass * 7.2 * nitroClassMul * nitroFlameLevel * capTaper;
         totalFx += nCos * nitroThrust;
         totalFy += nSin * nitroThrust * 0.5;
 
@@ -1544,15 +1545,24 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         totalFx += (airborne ? -3850 : -1950) * windStrength;
       }
 
+      // Responsive Air Pitch Control (Hava İdarəsi) scaled realistically by vehicle class
+      var airPitchInput = 0;
       if (airborne && !isGameOver) {
-        if (driveThrottle) totalTorque += P.airPitchTorque;
-        if (brakeOn) totalTorque -= P.airPitchTorque;
+        if (driveThrottle && !brakeOn) {
+          airPitchInput = 1;
+          var counterUp = car.omega < -0.25 ? 1.24 : 1.0;
+          totalTorque += P.airPitchTorque * counterUp;
+        } else if (brakeOn && !driveThrottle) {
+          airPitchInput = -1;
+          var counterDown = car.omega > 0.25 ? 1.24 : 1.0;
+          totalTorque -= P.airPitchTorque * counterDown;
+        }
       } else if (!isGameOver) {
         if (driveThrottle && !frontWheel.grounded) {
-          var wheelieAirMul = activeConfig.riderType === 'moto' && car.angle > 0.52 ? 0.14 : 0.42;
+          var wheelieAirMul = activeConfig.riderType === 'moto' && car.angle > 0.52 ? 0.14 : 0.44;
           totalTorque += P.airPitchTorque * wheelieAirMul;
         }
-        if (brakeOn && !rearWheel.grounded) totalTorque -= P.airPitchTorque * 0.42;
+        if (brakeOn && !rearWheel.grounded) totalTorque -= P.airPitchTorque * 0.44;
       }
 
       // Progressive pitch-back angular damping for lightweight moto vehicles above 30°
@@ -1560,7 +1570,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         totalTorque -= car.omega * P.inertia * 2.35 * Math.min(1.6, car.angle - 0.52);
       }
 
-      totalTorque -= car.omega * P.inertia * (airborne ? 0.52 : 1.35);
+      var baseAirDamp = P.airDamping || 0.52;
+      var effectiveAirDamp = airPitchInput !== 0 ? baseAirDamp * 0.82 : baseAirDamp * 1.28;
+      totalTorque -= car.omega * P.inertia * (airborne ? effectiveAirDamp : 1.35);
 
       car.vx += (totalFx / P.mass) * dt;
       car.vy += (totalFy / P.mass) * dt;
@@ -1605,7 +1617,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       var targetRpm = isGameOver ? 0 : Math.min(1.0, 0.12 + spdNorm * 0.56 + (throttleOn && fuel > 0 ? 0.28 : 0) + (turboRemaining > 0 ? 0.18 : 0));
       gaugeRpm += (targetRpm - gaugeRpm) * Math.min(1, 9 * dt);
 
-      // Rebalanced Stunts (+25/+50, Flip +100) with 2.5s cooldown so players cannot farm thousands in one stretch
+      // Stunts + Smooth Landing Bonus ("✨ YUMŞAQ ENİŞ!")
       if (!isGameOver) {
         var stuntReady = simTime - lastStuntAwardTime >= 2.5;
         if (airborne) {
@@ -1642,6 +1654,89 @@ export function buildGameHtml(config: RunSimulationConfig): string {
               AudioEngine.playFlip();
               addPopup(car.x, car.y + 2.3, flipLabel, '#FFD86B', 1.2, true);
               postToRN({ type: 'STUNT', payload: { stunt: 'SALTO', bonus: flipBonus, label: flipLabel, runCoins: runCoins } });
+            }
+
+            // Smooth Landing Bonus ("✨ YUMŞAQ ENİŞ!") after genuine jump (airTime >= 0.45s)
+            if (airTime >= 0.45) {
+              var nLand = terrainNormal(car.x);
+              var slopeAngle = Math.atan2(nLand.ty, nLand.tx);
+              var rawAngleDiff = (car.angle - slopeAngle) % (Math.PI * 2);
+              if (rawAngleDiff > Math.PI) rawAngleDiff -= Math.PI * 2;
+              if (rawAngleDiff < -Math.PI) rawAngleDiff += Math.PI * 2;
+              var landingAngleDiff = Math.abs(rawAngleDiff);
+
+              if (landingAngleDiff <= 0.22) {
+                var smoothBonus = Math.min(120, Math.max(40, Math.round((40 + (airTime - 0.45) * 56) / 5) * 5));
+                runCoins += smoothBonus;
+                stuntMilestoneCoins += smoothBonus;
+
+                // Recharge +8% Çay Nitro
+                if (activeConfig.manualNitro) {
+                  nitroCharge = Math.min(100, nitroCharge + 8);
+                } else {
+                  turboRemaining = Math.min(maxTurboDuration, turboRemaining + maxTurboDuration * 0.08);
+                  nitroCharge = maxTurboDuration > 0 ? Math.min(100, (turboRemaining / maxTurboDuration) * 100) : 0;
+                }
+
+                // Forward momentum preservation boost along terrain tangent
+                var preserveBoost = Math.min(2.6, 1.0 + airTime * 0.72);
+                car.vx = Math.min(maxNitroSpeed, car.vx + nLand.tx * preserveBoost);
+                car.vy += nLand.ty * preserveBoost * 0.35;
+
+                // Golden spark + dust burst under both tires
+                var sparkPerWheel = lowFpsMode ? 4 : 7;
+                var wheelsArr = [rearWheel, frontWheel];
+                for (var wi = 0; wi < wheelsArr.length; wi++) {
+                  var wh = wheelsArr[wi];
+                  for (var si = 0; si < sparkPerWheel; si++) {
+                    var isSpark = si % 2 === 0;
+                    spawnParticle(
+                      wh.x + (Math.random() - 0.5) * 0.28,
+                      wh.y - P.wheelRadius + 0.04,
+                      car.vx * 0.25 + (Math.random() - 0.5) * 4.8,
+                      1.4 + Math.random() * 3.0,
+                      isSpark ? (2.2 + Math.random() * 2.0) : (3.6 + Math.random() * 2.4),
+                      isSpark ? (si % 4 === 0 ? '#FEF08A' : '#F59E0B') : 'rgba(253, 224, 71, 0.45)',
+                      0.36 + Math.random() * 0.24,
+                      isSpark ? 0.55 : 0.22,
+                      false
+                    );
+                  }
+                }
+
+                AudioEngine.playCoin();
+                var smoothLabel = '✨ YUMŞAQ ENİŞ! +' + smoothBonus;
+                addPopup(car.x, car.y + 2.15, smoothLabel, '#FDE047', 1.15, true);
+                postToRN({
+                  type: 'STUNT',
+                  payload: {
+                    stunt: 'LANDING',
+                    bonus: smoothBonus,
+                    label: smoothLabel,
+                    runCoins: runCoins,
+                    nitroCharge: Math.round(nitroCharge),
+                  },
+                });
+              } else if (landingAngleDiff > 0.45) {
+                // Harsh nose-down or tail-down landing: heavier thud + camera micro-shake, no bonus
+                var harshLevel = Math.min(1.0, 0.62 + (landingAngleDiff - 0.45) * 0.55);
+                AudioEngine.playBump(harshLevel);
+                cam.shake = Math.max(cam.shake, Math.min(0.46, 0.22 + harshLevel * 0.22));
+                var harshCount = lowFpsMode ? 4 : 8;
+                for (var hi = 0; hi < harshCount; hi++) {
+                  spawnParticle(
+                    car.x + (Math.random() - 0.5) * 1.1,
+                    terrainHeight(car.x) + 0.08,
+                    (Math.random() - 0.5) * 5.2,
+                    1.2 + Math.random() * 2.8,
+                    3.4 + Math.random() * 3.0,
+                    'rgba(148, 122, 96, 0.72)',
+                    0.44 + Math.random() * 0.2,
+                    0.6,
+                    false
+                  );
+                }
+              }
             }
           }
           airTime = 0;
@@ -1925,19 +2020,33 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
         // Check 500m Bazar finish gate
         if (!isGameOver && intactCount > 0 && car.x >= MELON_TARGET_DIST + 2) {
-          var mCoins = intactCount >= 3 ? 900 : intactCount === 2 ? 500 : 250;
-          var mBG = intactCount >= 3 ? 4 : intactCount === 2 ? 2 : 1;
+          var fullReward = activeConfig.missionFullRewardAvailable !== false;
+          var baseCoins = intactCount >= 3 ? 900 : intactCount === 2 ? 500 : 250;
+          var baseBG = intactCount >= 3 ? 4 : intactCount === 2 ? 2 : 1;
+          var mCoins = fullReward ? baseCoins : Math.round(baseCoins * 0.35);
+          var mBG = fullReward ? baseBG : 0;
           runCoins += mCoins;
           stuntMilestoneCoins += mCoins;
           runBlackGold += mBG;
           AudioEngine.playMilestone();
           burstConfetti(car.x, car.y + 1.6);
-          addPopup(car.x, car.y + 2.4, '🍉 BAZARA ÇATDIN! +' + mCoins + ' · +' + mBG + ' QARA QIZIL', '#4ADE80', 1.18, true);
+          addPopup(
+            car.x,
+            car.y + 2.4,
+            fullReward
+              ? '🍉 BAZARA ÇATDIN! +' + mCoins + ' · +' + mBG + ' QARA QIZIL'
+              : '🍉 BAZARA ÇATDIN! +' + mCoins + ' (35% gündəlik bonus)',
+            '#4ADE80',
+            1.18,
+            true
+          );
           triggerGameOver('MISSION_COMPLETE', {
             missionId: 'mission_watermelon',
             missionSuccess: true,
             missionTitle: '🍉 BAZARA ÇATDIN!',
-            missionSubtitle: intactCount + '/3 qarpız salamat çatdırıldı! (+' + mCoins + ' Qəpik, +' + mBG + ' Qara Qızıl)',
+            missionSubtitle: fullReward
+              ? intactCount + '/3 qarpız salamat çatdırıldı! (+' + mCoins + ' Qəpik, +' + mBG + ' Qara Qızıl)'
+              : intactCount + '/3 qarpız çatdırıldı! (+' + mCoins + ' Qəpik · 35% gündəlik rejim)',
             missionBonusCoins: mCoins,
             missionBonusBlackGold: mBG,
           });
@@ -1973,19 +2082,33 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           if (Math.abs(gapM) <= 35) {
             weddingHoldTime += dt;
             if (weddingHoldTime >= 3.0) {
-              runCoins += 800;
-              stuntMilestoneCoins += 800;
-              runBlackGold += 3;
+              var fullWed = activeConfig.missionFullRewardAvailable !== false;
+              var wCoins = fullWed ? 800 : Math.round(800 * 0.35);
+              var wBG = fullWed ? 3 : 0;
+              runCoins += wCoins;
+              stuntMilestoneCoins += wCoins;
+              runBlackGold += wBG;
               AudioEngine.playMilestone();
               burstConfetti(car.x + 1.5, car.y + 1.8);
-              addPopup(car.x, car.y + 2.4, '🎊 KARVANA ÇATDIN! +800 · +3 QARA QIZIL', '#FDE047', 1.18, true);
+              addPopup(
+                car.x,
+                car.y + 2.4,
+                fullWed
+                  ? '🎊 KARVANA ÇATDIN! +' + wCoins + ' · +' + wBG + ' QARA QIZIL'
+                  : '🎊 KARVANA ÇATDIN! +' + wCoins + ' (35% gündəlik bonus)',
+                '#FDE047',
+                1.18,
+                true
+              );
               triggerGameOver('MISSION_COMPLETE', {
                 missionId: 'mission_wedding',
                 missionSuccess: true,
                 missionTitle: '🎊 KARVANA ÇATDIN!',
-                missionSubtitle: 'Bəzəkli toy karvanı ilə 3 saniyə yan-yana sürdün! (+800 Qəpik, +3 Qara Qızıl)',
-                missionBonusCoins: 800,
-                missionBonusBlackGold: 3,
+                missionSubtitle: fullWed
+                  ? 'Bəzəkli toy karvanı ilə 3 saniyə yan-yana sürdün! (+' + wCoins + ' Qəpik, +' + wBG + ' Qara Qızıl)'
+                  : 'Karvanla 3 saniyə yan-yana sürdün! (+' + wCoins + ' Qəpik · 35% gündəlik rejim)',
+                missionBonusCoins: wCoins,
+                missionBonusBlackGold: wBG,
               });
             }
           } else {
@@ -3872,6 +3995,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         activeConfig.musicWindEnabled = !!musicWindEnabled;
         AudioEngine.setSettings(soundEnabled, musicWindEnabled);
       },
+      setMissionFullReward: function (available) {
+        activeConfig.missionFullRewardAvailable = !!available;
+      },
       playSfx: function (key) {
         AudioEngine.unlock();
         AudioEngine.playSfx(key);
@@ -3900,6 +4026,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       else if (msg.type === 'SET_NITRO') B.setNitro(msg.active);
       else if (msg.type === 'SET_MANUAL_NITRO') B.setManualNitro(msg.enabled);
       else if (msg.type === 'SET_CRASH_PHOTO') B.setCrashPhotoEnabled(msg.enabled);
+      else if (msg.type === 'SET_MISSION_FULL_REWARD') B.setMissionFullReward(msg.available);
       else if (msg.type === 'RESTART') B.restart(msg.bestDistance);
       else if (msg.type === 'REVIVE') B.revive();
       else if (msg.type === 'SET_PAUSED') B.setPaused(msg.paused);

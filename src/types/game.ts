@@ -94,6 +94,12 @@ export interface VehicleBaseStats {
   gripNormalFactor: number;
   fuelIdleDrain: number;
   fuelThrottleDrain: number;
+  /** Optional per-class nitro thrust multiplier (e.g. 1.32 for Sport/Drift cars) */
+  nitroThrustMul?: number;
+  /** Optional low-speed climbing torque boost (e.g. 1.32 for 4x4/Heavy, 1.18 default) */
+  lowEndTorqueMul?: number;
+  /** Optional mid-air coasting angular damping (lower = looser spin, higher = steadier) */
+  airDamping?: number;
 }
 
 export interface VehicleDisplayRatings {
@@ -170,6 +176,8 @@ export interface RunSimulationConfig {
   gaugeStyle: GaugeStyle;
   mapId: MapId;
   missionId?: MissionId;
+  /** True when the player still has 100% full daily mission reward quota remaining today */
+  missionFullRewardAvailable?: boolean;
   licensePlate: LicensePlateId;
   bestDistance: number;
   soundEnabled: boolean;
@@ -204,7 +212,7 @@ export type GameOverReason =
   | 'OUT_OF_FUEL'
   | 'MISSION_COMPLETE'
   | 'MISSION_FAILED';
-export type StuntKind = 'SALTO' | 'TEKER' | 'HAVA';
+export type StuntKind = 'SALTO' | 'TEKER' | 'HAVA' | 'LANDING';
 export type WindPhase = 'CALM' | 'WARNING' | 'GUST';
 
 export interface MissionHudTelemetry {
@@ -289,6 +297,7 @@ export interface StuntPayload {
   bonus: number;
   label: string;
   runCoins: number;
+  nitroCharge?: number;
 }
 
 export interface RadarPayload {
@@ -358,6 +367,8 @@ export interface SavedProfile {
   blackGold: number;
   unlockedVipPlates: string[];
   completedMissions: MissionId[];
+  dailyMissionRewardDate: string | null;
+  dailyMissionCompletions: number;
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;

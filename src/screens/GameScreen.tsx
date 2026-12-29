@@ -11,6 +11,7 @@ import {
   getVehicleById,
 } from '../data/vehicles';
 import { buildGameHtml } from '../game/gameHtml';
+import { getDailyMissionRewardStatus } from '../utils/storage';
 import type {
   GameOverReason,
   GameUiState,
@@ -51,12 +52,14 @@ function buildRunConfig(
   const vehicle = getVehicleById(activeVehicleId);
   const upgrades = profile.upgradesByVehicle[activeVehicleId];
   const map = getMapById(activeMapId);
+  const missionRewardStatus = getDailyMissionRewardStatus(profile);
   return {
     vehicleId: activeVehicleId,
     riderType: vehicle.riderType ?? 'car',
     gaugeStyle: vehicle.gaugeStyle,
     mapId: activeMapId,
     missionId: activeMissionId ?? undefined,
+    missionFullRewardAvailable: missionRewardStatus.hasFullReward,
     licensePlate: profile.selectedPlate,
     bestDistance:
       testDrive || activeMissionId
@@ -319,6 +322,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         });true;`
       );
     }
+
+    if (webViewReadyRef.current) {
+      const hasFullMissionReward =
+        getDailyMissionRewardStatus(profile).hasFullReward;
+      postToEngine(
+        {
+          type: 'SET_MISSION_FULL_REWARD',
+          available: hasFullMissionReward,
+        },
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setMissionFullReward(${
+          hasFullMissionReward ? 'true' : 'false'
+        });true;`
+      );
+    }
   }, [profile, postToEngine]);
 
   const bankCurrentRunIfNeeded = useCallback(
@@ -472,6 +489,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       coinComboTimerRef.current = null;
     }
 
+    const nextMissionFull =
+      getDailyMissionRewardStatus(nextProfile).hasFullReward;
+    postToEngine(
+      { type: 'SET_MISSION_FULL_REWARD', available: nextMissionFull },
+      `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setMissionFullReward(${
+        nextMissionFull ? 'true' : 'false'
+      });true;`
+    );
     postToEngine(
       { type: 'RESTART', bestDistance: mapBest },
       `window.__YOXUS_BRIDGE__&&(window.__YOXUS_BRIDGE__.setPaused(false),window.__YOXUS_BRIDGE__.restart(${mapBest}));true;`
@@ -696,7 +721,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
 
       if (parsed.type === 'STUNT') {
-        const { stunt, runCoins } = parsed.payload;
+        const { stunt, runCoins, nitroCharge } = parsed.payload;
         latestRunMetricsRef.current.runCoins = runCoins;
         if (stunt === 'SALTO') {
           onRecordDailyProgress('flips', 1);
@@ -706,7 +731,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             () => {}
           );
         }
-        setUiState((prev) => (prev.isGameOver ? prev : { ...prev, runCoins }));
+        setUiState((prev) =>
+          prev.isGameOver
+            ? prev
+            : {
+                ...prev,
+                runCoins,
+                nitroCharge:
+                  typeof nitroCharge === 'number'
+                    ? nitroCharge
+                    : prev.nitroCharge,
+              }
+        );
         return;
       }
 
