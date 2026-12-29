@@ -111,9 +111,10 @@ export const GameHud: React.FC<GameHudProps> = ({
     !uiState.isGameOver &&
     (uiState.windPhase === 'WARNING' || uiState.windPhase === 'GUST');
 
-  // Compute Live GPS Route Progress Bar state
+  // Compute Live GPS Route Progress Bar state + remaining meters to target
   let gpsProgress = 0;
   let gpsTargetLabel = '🏁 200m';
+  let gpsRemainingMeters = 200;
   let gpsAccent = '#38BDF8';
   let gpsSubLabel =
     !uiState.isTestDrive && !uiState.activeMissionId
@@ -123,15 +124,17 @@ export const GameHud: React.FC<GameHudProps> = ({
   if (uiState.activeMissionId === 'mission_watermelon') {
     const targetDist = uiState.missionHud?.targetDistance ?? 500;
     const melonsLeft = uiState.missionHud?.melonsLeft ?? 3;
+    gpsRemainingMeters = Math.max(0, targetDist - uiState.distance);
     gpsProgress = Math.max(0, Math.min(1, uiState.distance / Math.max(1, targetDist)));
-    gpsTargetLabel = `🍉 ${melonsLeft}/3 · Bazar ${targetDist}m`;
+    gpsTargetLabel = `🍉 ${melonsLeft}/3 · ${gpsRemainingMeters}m → Bazar`;
     gpsAccent = '#4ADE80';
   } else if (uiState.activeMissionId === 'mission_wedding') {
     const delta = uiState.missionHud?.convoyDistance ?? 120;
     const timeLeft = Math.max(0, Math.ceil(uiState.missionHud?.timeRemaining ?? 45));
+    gpsRemainingMeters = Math.abs(Math.round(delta));
     if (delta < -35) {
       gpsProgress = 1;
-      gpsTargetLabel = `⬅️ Geridə: ${Math.abs(Math.round(delta))}m (Yavaşla!) · ⏱️ ${timeLeft}s`;
+      gpsTargetLabel = `⬅️ Geridə: ${gpsRemainingMeters}m (Yavaşla!) · ⏱️ ${timeLeft}s`;
       gpsAccent = '#F87171';
     } else {
       gpsProgress = Math.max(0, Math.min(1, 1 - Math.max(0, delta) / 130));
@@ -162,24 +165,27 @@ export const GameHud: React.FC<GameHudProps> = ({
       uiState.bestDistance > d &&
       uiState.bestDistance <= nextM
     ) {
+      gpsRemainingMeters = Math.max(0, uiState.bestDistance - d);
       gpsProgress = Math.max(
         0,
         Math.min(1, (d - prevM) / Math.max(1, uiState.bestDistance - prevM))
       );
-      gpsTargetLabel = `★ REKORDUN ${uiState.bestDistance}m`;
+      gpsTargetLabel = `${gpsRemainingMeters}m → ★ REKORD`;
       gpsAccent = '#FDE047';
       gpsSubLabel = '';
     } else {
+      gpsRemainingMeters = Math.max(0, nextM - d);
       gpsProgress = Math.max(
         0,
         Math.min(1, (d - prevM) / Math.max(1, nextM - prevM))
       );
-      gpsTargetLabel = `🏁 ${nextM}m`;
+      gpsTargetLabel = `${gpsRemainingMeters}m → 🏁 ${nextM}m`;
       gpsAccent = d > 0 && d >= uiState.bestDistance && !uiState.isTestDrive ? '#FDE047' : '#38BDF8';
     }
   }
 
-  const isApproachingTarget = gpsProgress >= 0.8 && !uiState.isGameOver;
+  const isApproachingTarget =
+    gpsRemainingMeters <= 100 && gpsRemainingMeters > 0 && !uiState.isGameOver;
 
   useEffect(() => {
     if (!isApproachingTarget) {
@@ -190,13 +196,13 @@ export const GameHud: React.FC<GameHudProps> = ({
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(gpsPulseAnim, {
-          toValue: 0.55,
-          duration: 460,
+          toValue: 1.38,
+          duration: 420,
           useNativeDriver: true,
         }),
         Animated.timing(gpsPulseAnim, {
-          toValue: 1,
-          duration: 460,
+          toValue: 0.92,
+          duration: 420,
           useNativeDriver: true,
         }),
       ])
@@ -269,7 +275,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               style={{
                 height: 6,
                 borderRadius: 99,
-                backgroundColor: 'rgba(10, 15, 28, 0.52)',
+                backgroundColor: 'rgba(10, 15, 28, 0.48)',
                 overflow: 'hidden',
               }}
             >
@@ -374,16 +380,14 @@ export const GameHud: React.FC<GameHudProps> = ({
           ) : null}
         </View>
 
-        {/* TOP-CENTER: Sleek Semi-Transparent Frameless Live GPS Progress Strip */}
+        {/* TOP-CENTER: Sleek Frameless-Feel Live GPS Progress Strip */}
         <View pointerEvents="none" style={styles.centerZone}>
           <View
             style={{
-              minWidth: 218,
-              maxWidth: 290,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 12,
-              backgroundColor: 'rgba(9, 15, 28, 0.38)',
+              minWidth: 224,
+              maxWidth: 300,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
               gap: 4,
             }}
           >
@@ -392,44 +396,43 @@ export const GameHud: React.FC<GameHudProps> = ({
                 flexDirection: 'row',
                 alignItems: 'baseline',
                 justifyContent: 'space-between',
-                gap: 10,
+                gap: 12,
               }}
             >
               <Text
                 style={{
                   color: '#FFFFFF',
-                  fontSize: 17,
+                  fontSize: 18,
                   fontWeight: '900',
                   fontVariant: ['tabular-nums'],
-                  textShadowColor: 'rgba(0,0,0,0.92)',
+                  textShadowColor: 'rgba(0,0,0,0.95)',
                   textShadowOffset: { width: 0, height: 1.5 },
-                  textShadowRadius: 4,
+                  textShadowRadius: 5,
                 }}
               >
                 {uiState.distance} m
               </Text>
-              <Animated.Text
+              <Text
                 style={{
                   color: gpsAccent,
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: '900',
-                  letterSpacing: 0.3,
-                  opacity: isApproachingTarget ? gpsPulseAnim : 1,
-                  textShadowColor: 'rgba(0,0,0,0.92)',
+                  letterSpacing: 0.25,
+                  textShadowColor: 'rgba(0,0,0,0.95)',
                   textShadowOffset: { width: 0, height: 1 },
-                  textShadowRadius: 3,
+                  textShadowRadius: 4,
                 }}
               >
                 {gpsTargetLabel}
-              </Animated.Text>
+              </Text>
             </View>
 
-            {/* Glowing GPS Route Track + Moving Vehicle Marker */}
+            {/* Glowing GPS Route Track + Moving Vehicle Marker + Pulsing Target Marker */}
             <View
               style={{
                 height: 6,
                 borderRadius: 99,
-                backgroundColor: 'rgba(255, 255, 255, 0.2)',
+                backgroundColor: 'rgba(10, 15, 28, 0.45)',
                 justifyContent: 'center',
               }}
             >
@@ -441,7 +444,21 @@ export const GameHud: React.FC<GameHudProps> = ({
                   backgroundColor: gpsAccent,
                 }}
               />
-              {/* Tiny glowing moving vehicle marker */}
+              {/* Pulsing Target Marker on right end (pulses within 100m!) */}
+              <Animated.View
+                style={{
+                  position: 'absolute',
+                  right: -4,
+                  width: 10,
+                  height: 10,
+                  borderRadius: 5,
+                  backgroundColor: gpsAccent,
+                  borderWidth: 1.5,
+                  borderColor: '#FFFFFF',
+                  transform: [{ scale: isApproachingTarget ? gpsPulseAnim : 1 }],
+                }}
+              />
+              {/* Tiny moving vehicle marker */}
               <View
                 style={{
                   position: 'absolute',
@@ -460,13 +477,13 @@ export const GameHud: React.FC<GameHudProps> = ({
             {gpsSubLabel ? (
               <Text
                 style={{
-                  color: 'rgba(226, 232, 240, 0.86)',
+                  color: 'rgba(241, 245, 249, 0.92)',
                   fontSize: 9.5,
                   fontWeight: '800',
                   textAlign: 'center',
-                  textShadowColor: 'rgba(0,0,0,0.85)',
+                  textShadowColor: 'rgba(0,0,0,0.92)',
                   textShadowOffset: { width: 0, height: 1 },
-                  textShadowRadius: 3,
+                  textShadowRadius: 4,
                 }}
               >
                 {gpsSubLabel}
@@ -565,7 +582,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           ) : null}
         </View>
 
-        {/* TOP-RIGHT: Minimal & Frameless Pause (plus Web Fullscreen on Web, optional Photo if enabled in Settings) */}
+        {/* TOP-RIGHT: Minimal & Frameless Pause (plus Web Fullscreen on Web — Camera moved cleanly to Settings/Pause) */}
         <View pointerEvents="box-none" style={styles.rightZone}>
           {Platform.OS === 'web' && onToggleFullscreen ? (
             <Pressable
@@ -593,35 +610,6 @@ export const GameHud: React.FC<GameHudProps> = ({
                 }}
               >
                 {isFullscreen ? '⤢' : '⛶'}
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {showPhotoButton ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Foto çək"
-              onPress={onCameraShutter}
-              style={({ pressed }) => [
-                {
-                  paddingHorizontal: 6,
-                  paddingVertical: 4,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text
-                style={{
-                  color: '#FFFFFF',
-                  fontSize: 19,
-                  textShadowColor: 'rgba(0,0,0,0.9)',
-                  textShadowOffset: { width: 0, height: 1.5 },
-                  textShadowRadius: 5,
-                }}
-              >
-                📷
               </Text>
             </Pressable>
           ) : null}

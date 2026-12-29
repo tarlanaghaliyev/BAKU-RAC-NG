@@ -118,15 +118,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <View style={styles.row}>
                 <View style={styles.rowText}>
-                  <Text style={styles.rowLabel}>Ekran foto düyməsi (📷)</Text>
+                  <Text style={styles.rowLabel}>Qəza fotosu (Kamera 📷)</Text>
                   <Text style={styles.rowSub}>
-                    Sürüş zamanı yuxarı sağda foto düyməsini göstər
+                    Qəza və ya finiş anında Polaroid foto çək
                   </Text>
                 </View>
                 <Switch
-                  value={Boolean(settings.showPhotoButton)}
+                  value={settings.crashPhotoEnabled !== false}
                   onValueChange={(v) =>
-                    onUpdateSettings({ showPhotoButton: v })
+                    onUpdateSettings({ crashPhotoEnabled: v })
                   }
                   trackColor={{ false: '#334155', true: '#38BDF8' }}
                   thumbColor="#F8FAFC"

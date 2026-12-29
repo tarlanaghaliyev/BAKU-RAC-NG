@@ -173,7 +173,7 @@ export const MAPS: MapDefinition[] = [
     roadBodyColor: '#1B1F27',
     subsoilTopColor: '#262C3D',
     subsoilBotColor: '#10141F',
-    horizonFogColor: 'rgba(18, 28, 66, 0.22)',
+    horizonFogColor: 'rgba(18, 28, 66, 0)',
   },
   {
     id: 'map_xinaliq',

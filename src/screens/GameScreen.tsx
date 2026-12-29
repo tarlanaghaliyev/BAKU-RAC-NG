@@ -65,6 +65,7 @@ function buildRunConfig(
     soundEnabled: profile.settings.soundEnabled,
     musicWindEnabled: profile.settings.musicWindEnabled,
     manualNitro: profile.settings.manualNitro,
+    crashPhotoEnabled: profile.settings.crashPhotoEnabled !== false,
     upgrades,
     stats: computeUpgradedVehicleStats(activeVehicleId, upgrades),
     passiveBonus: vehicle.passiveBonus,
@@ -257,6 +258,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const prevSnd = profileRef.current.settings.soundEnabled;
     const prevMsc = profileRef.current.settings.musicWindEnabled;
     const prevManualNitro = profileRef.current.settings.manualNitro;
+    const prevCrashPhoto = profileRef.current.settings.crashPhotoEnabled !== false;
     profileRef.current = profile;
 
     const actVehId = testDriveRef.current?.vehicleId ?? profile.selectedVehicleId;
@@ -301,6 +303,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         },
         `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setManualNitro(${
           profile.settings.manualNitro ? 'true' : 'false'
+        });true;`
+      );
+    }
+
+    const nextCrashPhoto = profile.settings.crashPhotoEnabled !== false;
+    if (webViewReadyRef.current && prevCrashPhoto !== nextCrashPhoto) {
+      postToEngine(
+        {
+          type: 'SET_CRASH_PHOTO',
+          enabled: nextCrashPhoto,
+        },
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setCrashPhotoEnabled(${
+          nextCrashPhoto ? 'true' : 'false'
         });true;`
       );
     }

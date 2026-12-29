@@ -1127,6 +1127,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     }
 
     function capturePolaroidSnapshot() {
+      if (activeConfig.crashPhotoEnabled === false) return '';
       try {
         // Frame camera cleanly onto the vehicle & road with zero shake before synchronous capture
         var savedCamX = cam.x, savedCamY = cam.y, savedZoom = cam.zoom, savedShake = cam.shake;
@@ -2124,10 +2125,10 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     var FEATHER_PX = 240;
 
     function getFeatheredBg(bg) {
-      var minW = Math.ceil(width * 1.48);
-      var scale = Math.max(height / bg.naturalHeight, minW / bg.naturalWidth);
+      var targetH = Math.ceil(height * 1.12);
+      var scale = targetH / Math.max(1, bg.naturalHeight);
       var drawW = Math.ceil(bg.naturalWidth * scale);
-      var drawH = Math.ceil(bg.naturalHeight * scale);
+      var drawH = targetH;
       if (featheredBg && featheredBgW === drawW && featheredBgH === drawH) {
         return featheredBg;
       }
@@ -2136,10 +2137,10 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       off.height = drawH;
       var octx = off.getContext('2d');
       octx.drawImage(bg, 0, 0, drawW, drawH);
-      // Wide 240px smooth horizontal alpha crossfade on left edge
+      // Smooth horizontal alpha crossfade on left edge
       octx.globalCompositeOperation = 'destination-in';
       var mask = octx.createLinearGradient(0, 0, drawW, 0);
-      var fFrac = Math.min(0.32, FEATHER_PX / Math.max(480, drawW));
+      var fFrac = Math.min(0.24, FEATHER_PX / Math.max(480, drawW));
       mask.addColorStop(0, 'rgba(0,0,0,0)');
       mask.addColorStop(fFrac, 'rgba(0,0,0,1)');
       mask.addColorStop(1, 'rgba(0,0,0,1)');
@@ -2167,8 +2168,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         topCol = 'rgba(130, 166, 198, 0.24)'; botCol = 'rgba(195, 222, 244, 0.03)';
         amp1 = 28; amp2 = 12;
       } else if (mapId === 'map_night_f1') {
-        topCol = 'rgba(14, 22, 48, 0.16)'; botCol = 'rgba(14, 22, 48, 0.02)';
-        amp1 = 12; amp2 = 6;
+        return;
       } else if (mapId === 'map_lenkeran') {
         topCol = 'rgba(38, 76, 48, 0.26)'; botCol = 'rgba(38, 76, 48, 0.03)';
         amp1 = 26; amp2 = 12;
@@ -2205,7 +2205,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     }
 
     function drawPaintedBackgroundAndAmbience(camX) {
-      // Base matching sky gradient underneath so 240px crossfade is 100% seamless
+      // Base matching sky gradient underneath so crossfade is 100% seamless
       var skyGrad = ctx.createLinearGradient(0, 0, 0, height);
       if (activeConfig.mapId === 'map_night_f1') {
         skyGrad.addColorStop(0, '#090F24'); skyGrad.addColorStop(1, '#1B2A4A');
@@ -2219,18 +2219,20 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Layer 1: Distant Panorama at slow 0.028x parallax, vertically centered on skyline so Flame Towers & Baku Eye always shine!
+      // Layer 1: Distant Panorama at slow 0.032x parallax, scaled cleanly to viewport height so full skyline shows on all devices
       var bg = getImg('mapBg');
       if (bg) {
         var tileImg = getFeatheredBg(bg);
         var drawW = featheredBgW;
         var drawH = featheredBgH;
-        var drawY = drawH > height ? Math.round(-(drawH - height) * 0.46) : 0;
-        var stride = Math.max(240, drawW - FEATHER_PX);
-        var scrollX = ((camX * BASE_PPM * 0.028) % stride + stride) % stride;
+        var drawY = Math.round(-(drawH - height) * 0.42);
+        var overlap = Math.min(FEATHER_PX, Math.floor(drawW * 0.22));
+        var stride = Math.max(240, drawW - overlap);
+        var scrollX = ((camX * BASE_PPM * 0.032) % stride + stride) % stride;
+        var maxTiles = Math.ceil((width + stride * 2) / stride);
 
         ctx.drawImage(bg, -scrollX, drawY, drawW, drawH);
-        for (var tile = 0; tile <= 2; tile++) {
+        for (var tile = 0; tile <= maxTiles; tile++) {
           var tileX = tile * stride - scrollX;
           if (tileX > width || tileX + drawW < 0) continue;
           ctx.drawImage(tileImg, tileX, drawY, drawW, drawH);
@@ -2994,43 +2996,51 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.drawImage(drvImg, -drvSz * 0.5, -drvSz * 0.5, drvSz, drvSz);
           ctx.restore();
 
-          // Crisp dark-metallic interior steering wheel (Rul) + short angled steering column right in front of driver
+          // Crisp dark-metallic interior steering wheel (Rul) + angled steering column passing right through driver's hands
           ctx.save();
-          var wheelOffX = isBakuBus ? drvSz * 0.34 : drvSz * 0.44;
-          var wheelOffY = isBakuBus ? drvSz * 0.22 : drvSz * 0.16;
+          var wheelOffX = isBakuBus ? drvSz * 0.25 : drvSz * 0.28;
+          var wheelOffY = isBakuBus ? drvSz * 0.19 : drvSz * 0.165;
           var swX = drvCx + wheelOffX;
-          var swY = drvCy + wheelOffY - clampedBobPx * 0.7;
-          var swR = Math.max(4.5, drvSz * (isBakuBus ? 0.26 : 0.22));
-          var colAngle = isBakuBus ? 0.38 : 0.62;
+          var swY = drvCy + wheelOffY - clampedBobPx * 0.55;
+          var swR = Math.max(4.8, drvSz * (isBakuBus ? 0.24 : 0.21));
+          var colAngle = isBakuBus ? 0.42 : 0.58;
 
           ctx.translate(swX, swY);
-          // Steering column angled forward into dash
+          // Steering column angled forward into dashboard
           ctx.strokeStyle = '#1E293B';
-          ctx.lineWidth = Math.max(2.2, swR * 0.36);
+          ctx.lineWidth = Math.max(2.2, swR * 0.34);
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(0, 0);
           ctx.lineTo(Math.cos(colAngle) * swR * 1.45, Math.sin(colAngle) * swR * 1.45);
           ctx.stroke();
 
-          // Side-view foreshortened dark-metallic steering wheel rim + silver hub
+          // Side-view foreshortened dark-metallic steering wheel rim + spoke + hub
           ctx.rotate(colAngle - Math.PI * 0.5);
           ctx.strokeStyle = '#0F172A';
-          ctx.lineWidth = Math.max(2.0, swR * 0.32);
+          ctx.lineWidth = Math.max(2.2, swR * 0.32);
           ctx.beginPath();
-          ctx.ellipse(0, 0, swR, swR * 0.36, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, swR, swR * 0.38, 0, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.strokeStyle = '#64748B';
-          ctx.lineWidth = Math.max(1.0, swR * 0.14);
+          // Metallic rim sheen
+          ctx.strokeStyle = '#94A3B8';
+          ctx.lineWidth = Math.max(1.0, swR * 0.13);
           ctx.beginPath();
-          ctx.ellipse(0, 0, swR * 0.92, swR * 0.3, 0, -Math.PI * 0.85, -Math.PI * 0.15);
+          ctx.ellipse(0, 0, swR * 0.92, swR * 0.32, 0, -Math.PI * 0.85, -Math.PI * 0.15);
           ctx.stroke();
 
-          // Center hub
-          ctx.fillStyle = '#475569';
+          // Center spoke & hub
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = Math.max(1.2, swR * 0.18);
           ctx.beginPath();
-          ctx.arc(0, 0, swR * 0.26, 0, Math.PI * 2);
+          ctx.moveTo(-swR * 0.75, 0);
+          ctx.lineTo(swR * 0.75, 0);
+          ctx.stroke();
+
+          ctx.fillStyle = '#64748B';
+          ctx.beginPath();
+          ctx.arc(0, 0, swR * 0.24, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -3776,6 +3786,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         activeConfig.manualNitro = !!enabled;
         if (!enabled) controls.nitro = 0;
       },
+      setCrashPhotoEnabled: function (enabled) {
+        activeConfig.crashPhotoEnabled = !!enabled;
+      },
       restart: function (newBestDistance) {
         AudioEngine.unlock();
         if (typeof newBestDistance === 'number') activeConfig.bestDistance = newBestDistance;
@@ -3852,6 +3865,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       if (msg.type === 'SET_CONTROLS') B.setControls(msg.throttle, msg.brake);
       else if (msg.type === 'SET_NITRO') B.setNitro(msg.active);
       else if (msg.type === 'SET_MANUAL_NITRO') B.setManualNitro(msg.enabled);
+      else if (msg.type === 'SET_CRASH_PHOTO') B.setCrashPhotoEnabled(msg.enabled);
       else if (msg.type === 'RESTART') B.restart(msg.bestDistance);
       else if (msg.type === 'REVIVE') B.revive();
       else if (msg.type === 'SET_PAUSED') B.setPaused(msg.paused);

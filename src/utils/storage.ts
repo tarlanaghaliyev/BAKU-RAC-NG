@@ -138,6 +138,7 @@ export function createDefaultSettings(): AppSettings {
     musicWindEnabled: true,
     hapticsEnabled: true,
     manualNitro: true,
+    crashPhotoEnabled: true,
     showPhotoButton: false,
   };
 }
@@ -280,6 +281,10 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
     manualNitro:
       typeof rawSettings?.manualNitro === 'boolean'
         ? rawSettings.manualNitro
+        : true,
+    crashPhotoEnabled:
+      typeof rawSettings?.crashPhotoEnabled === 'boolean'
+        ? rawSettings.crashPhotoEnabled
         : true,
     showPhotoButton:
       typeof rawSettings?.showPhotoButton === 'boolean'

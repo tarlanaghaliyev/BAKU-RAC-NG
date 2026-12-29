@@ -175,6 +175,7 @@ export interface RunSimulationConfig {
   soundEnabled: boolean;
   musicWindEnabled: boolean;
   manualNitro: boolean;
+  crashPhotoEnabled?: boolean;
   upgrades: VehicleUpgrades;
   stats: VehicleBaseStats;
   passiveBonus: VehiclePassiveBonus;
@@ -324,6 +325,7 @@ export interface AppSettings {
   musicWindEnabled: boolean;
   hapticsEnabled: boolean;
   manualNitro: boolean;
+  crashPhotoEnabled?: boolean;
   showPhotoButton?: boolean;
 }
 
