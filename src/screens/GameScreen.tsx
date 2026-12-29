@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Image, Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -17,6 +25,7 @@ import { getDailyMissionRewardStatus } from '../utils/storage';
 import type {
   GameOverReason,
   GameUiState,
+  GhostSample,
   MissionId,
   RunSimulationConfig,
   SavedProfile,
@@ -37,12 +46,19 @@ interface GameScreenProps {
     finalRunBlackGold?: number,
     isTestDrive?: boolean,
     completedMissionId?: MissionId,
-    deliveredMelons?: number
+    deliveredMelons?: number,
+    runMeta?: {
+      ghostSamples?: GhostSample[];
+      smoothLandings?: number;
+      crashReason?: GameOverReason;
+    }
   ) => { nextProfile: SavedProfile; isNewRecord: boolean };
   onSpendBlackGold: (amount: number) => boolean;
   onRecordDailyProgress: (kind: 'flips' | 'radars', delta: number) => void;
+  onCompleteTutorial: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
+  onOpenStats: () => void;
   onReturnHome: () => void;
   onToggleSound: () => void;
 }
@@ -94,6 +110,10 @@ function buildRunConfig(
     musicWindEnabled: profile.settings.musicWindEnabled,
     manualNitro: profile.settings.manualNitro,
     crashPhotoEnabled: profile.settings.crashPhotoEnabled !== false,
+    ghostEnabled: profile.settings.ghostCarEnabled !== false,
+    ghostSamples: !activeMissionId
+      ? profile.ghostReplaysByMap?.[activeMapId]
+      : undefined,
     upgrades,
     stats: computeUpgradedVehicleStats(activeVehicleId, upgrades),
     passiveBonus: vehicle.passiveBonus,
@@ -208,8 +228,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onCommitRun,
   onSpendBlackGold,
   onRecordDailyProgress,
+  onCompleteTutorial,
   onOpenGarage,
   onOpenSettings,
+  onOpenStats,
   onReturnHome,
   onToggleSound,
 }) => {
@@ -309,6 +331,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const prevMsc = profileRef.current.settings.musicWindEnabled;
     const prevManualNitro = profileRef.current.settings.manualNitro;
     const prevCrashPhoto = profileRef.current.settings.crashPhotoEnabled !== false;
+    const prevGhostEnabled = profileRef.current.settings.ghostCarEnabled !== false;
     profileRef.current = profile;
 
     const actVehId = resolveEffectiveVehicleId(
@@ -375,6 +398,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       );
     }
 
+    const nextGhostEnabled = profile.settings.ghostCarEnabled !== false;
+    if (webViewReadyRef.current && prevGhostEnabled !== nextGhostEnabled) {
+      postToEngine(
+        {
+          type: 'SET_GHOST_ENABLED',
+          enabled: nextGhostEnabled,
+        },
+        `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.setGhostEnabled(${
+          nextGhostEnabled ? 'true' : 'false'
+        });true;`
+      );
+    }
+
     if (webViewReadyRef.current) {
       const hasFullMissionReward =
         getDailyMissionRewardStatus(profile).hasFullReward;
@@ -393,7 +429,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const bankCurrentRunIfNeeded = useCallback(
     (
       completedMissionId?: MissionId,
-      deliveredMelons: number = 0
+      deliveredMelons: number = 0,
+      runMeta?: {
+        ghostSamples?: GhostSample[];
+        smoothLandings?: number;
+        crashReason?: GameOverReason;
+      }
     ): {
       nextProfile: SavedProfile;
       isNewRecord: boolean;
@@ -411,10 +452,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       const deltaBG = Math.max(0, runBlackGold - bankedBlackGoldRef.current);
 
       if (
+        distance > 0 ||
         deltaCoins > 0 ||
         deltaBG > 0 ||
         Boolean(completedMissionId) ||
         deliveredMelons > 0 ||
+        Boolean(runMeta?.crashReason) ||
         (!isTD && !activeMissionRef.current && distance > prevBest)
       ) {
         runCommittedRef.current = true;
@@ -426,7 +469,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           deltaBG,
           isTD,
           completedMissionId,
-          deliveredMelons
+          deliveredMelons,
+          runMeta
         );
         profileRef.current = result.nextProfile;
         return result;
@@ -877,6 +921,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           missionTitle,
           missionSubtitle,
           deliveredMelons,
+          ghostSamples,
+          smoothLandings,
         } = parsed.payload;
         const bestRunDist = Math.max(distance, maxDistance);
         const finalRunBG = runBlackGold ?? latestRunMetricsRef.current.runBlackGold;
@@ -893,7 +939,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             : undefined;
         const committed = bankCurrentRunIfNeeded(
           completedMissionId,
-          deliveredMelons ?? 0
+          deliveredMelons ?? 0,
+          {
+            ghostSamples,
+            smoothLandings,
+            crashReason: reason,
+          }
         );
         const nextProfile = committed.nextProfile;
         const isNewRecord = committed.isNewRecord;
@@ -1165,6 +1216,60 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, [postToEngine]);
 
+  // Non-intrusive 30-second First-Run Onboarding (Steps 1: Gas, 2: Brake/Air, 3: Çay Nitro)
+  const [tutorialSeenAir, setTutorialSeenAir] = useState(false);
+  const [tutorialNitroUsed, setTutorialNitroUsed] = useState(false);
+
+  useEffect(() => {
+    if (!profile.tutorialCompleted && uiState.isAirborne && !tutorialSeenAir) {
+      setTutorialSeenAir(true);
+    }
+  }, [profile.tutorialCompleted, uiState.isAirborne, tutorialSeenAir]);
+
+  useEffect(() => {
+    if (!profile.tutorialCompleted && uiState.nitroActive && !tutorialNitroUsed) {
+      setTutorialNitroUsed(true);
+      onCompleteTutorial();
+    }
+  }, [
+    profile.tutorialCompleted,
+    uiState.nitroActive,
+    tutorialNitroUsed,
+    onCompleteTutorial,
+  ]);
+
+  useEffect(() => {
+    if (!profile.tutorialCompleted && uiState.distance >= 260) {
+      onCompleteTutorial();
+    }
+  }, [profile.tutorialCompleted, uiState.distance, onCompleteTutorial]);
+
+  const showOnboarding =
+    !profile.tutorialCompleted &&
+    uiState.isReady &&
+    !uiState.isGameOver &&
+    !isPaused &&
+    !uiState.bazaarCheckpoint;
+
+  const onboardingStep: 1 | 2 | 3 | null = !showOnboarding
+    ? null
+    : uiState.nitroCharge >= 45 && profile.settings.manualNitro && !tutorialNitroUsed
+      ? 3
+      : uiState.distance >= 40 || tutorialSeenAir
+        ? uiState.distance < 115
+          ? 2
+          : null
+        : 1;
+
+  const onboardingText =
+    onboardingStep === 1
+      ? 'Sağ pedal: QAZ — irəli sür!'
+      : onboardingStep === 2
+        ? 'Sol pedal: TORMOZ — havada maşını tarazla!'
+        : onboardingStep === 3
+          ? '🔥 ÇAY NİTRO hazır! Yoxuşda basılı saxla!'
+          : '';
+
   return (
     <View style={[styles.container, WEB_NO_SELECT_STYLE as object]}>
       {Platform.OS === 'web' ? (
@@ -1208,6 +1313,72 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         />
       )}
 
+      {/* Non-intrusive live 30-second Onboarding Floating Pill */}
+      {onboardingStep ? (
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: bottomInset + 102,
+            alignItems: 'center',
+            zIndex: 35,
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              backgroundColor: 'rgba(10, 18, 34, 0.88)',
+              borderColor:
+                onboardingStep === 3
+                  ? '#F59E0B'
+                  : onboardingStep === 2
+                    ? '#38BDF8'
+                    : '#4ADE80',
+              borderWidth: 1.5,
+              borderRadius: 999,
+              paddingLeft: 14,
+              paddingRight: 8,
+              paddingVertical: 6,
+            }}
+          >
+            <Text
+              style={{
+                color: '#F8FAFC',
+                fontSize: 12.5,
+                fontWeight: '900',
+              }}
+            >
+              {onboardingText}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Təlimi keç"
+              onPress={onCompleteTutorial}
+              style={{
+                backgroundColor: 'rgba(255, 255, 255, 0.14)',
+                borderRadius: 999,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+              }}
+            >
+              <Text
+                style={{
+                  color: '#CBD5E1',
+                  fontSize: 11,
+                  fontWeight: '900',
+                }}
+              >
+                Keç ✕
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       {/* Compact Corner Metal Pedals + Optional Manual Çay Nitro Button */}
       {!uiState.isGameOver && !isPaused && !uiState.bazaarCheckpoint ? (
         <View
@@ -1238,6 +1409,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               style={[
                 styles.pedalHitArea,
                 brakeActive && styles.pedalPressed,
+                onboardingStep === 2 && {
+                  borderWidth: 2.5,
+                  borderColor: '#38BDF8',
+                  borderRadius: 16,
+                  backgroundColor: 'rgba(56, 189, 248, 0.18)',
+                },
                 WEB_NO_SELECT_STYLE as object,
               ]}
             >
@@ -1252,7 +1429,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
             {profile.settings.manualNitro ? (
               <View pointerEvents="box-none" style={{ alignItems: 'center', justifyContent: 'center' }}>
-                {nitroReadyToPulse ? (
+                {nitroReadyToPulse || onboardingStep === 3 ? (
                   <Animated.View
                     pointerEvents="none"
                     style={{
@@ -1283,6 +1460,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     !nitroHasCharge && styles.nitroBtnEmpty,
                     nitroHasCharge && styles.nitroBtnReady,
                     nitroFiring && styles.nitroBtnFiring,
+                    onboardingStep === 3 && {
+                      borderColor: '#FDE047',
+                      borderWidth: 2.8,
+                    },
                     WEB_NO_SELECT_STYLE as object,
                   ]}
                 >
@@ -1331,6 +1512,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             style={[
               styles.pedalHitArea,
               throttleActive && styles.pedalPressed,
+              onboardingStep === 1 && {
+                borderWidth: 2.5,
+                borderColor: '#4ADE80',
+                borderRadius: 16,
+                backgroundColor: 'rgba(74, 222, 128, 0.18)',
+              },
               WEB_NO_SELECT_STYLE as object,
             ]}
           >
@@ -1362,6 +1549,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         onRestart={handleRestart}
         onOpenGarage={handleOpenGaragePress}
         onOpenSettings={onOpenSettings}
+        onOpenStats={onOpenStats}
         onReturnHome={handleReturnHomePress}
         onToggleSound={onToggleSound}
         onToggleDebugFps={handleToggleDebugFps}

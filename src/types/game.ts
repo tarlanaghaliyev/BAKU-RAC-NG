@@ -169,6 +169,15 @@ export interface MapDefinition {
 
 export type MissionId = 'mission_watermelon' | 'mission_wedding';
 
+/** Compact ghost replay frame: [timeSec, xMeters, yMeters, angleRad] sampled every 0.25s */
+export type GhostSample = [number, number, number, number];
+
+export interface PlayerStats {
+  totalDistanceMeters: number;
+  totalSmoothLandings: number;
+  crashZoneCounts: Record<string, number>;
+}
+
 /** Resolved runtime physics/visual/audio configuration passed into the WebView builder. */
 export interface RunSimulationConfig {
   vehicleId: VehicleId;
@@ -184,6 +193,8 @@ export interface RunSimulationConfig {
   musicWindEnabled: boolean;
   manualNitro: boolean;
   crashPhotoEnabled?: boolean;
+  ghostEnabled?: boolean;
+  ghostSamples?: GhostSample[];
   upgrades: VehicleUpgrades;
   stats: VehicleBaseStats;
   passiveBonus: VehiclePassiveBonus;
@@ -278,6 +289,8 @@ export interface GameOverPayload {
   missionBonusCoins?: number;
   missionBonusBlackGold?: number;
   deliveredMelons?: number;
+  ghostSamples?: GhostSample[];
+  smoothLandings?: number;
 }
 
 export type PickupPayload =
@@ -352,6 +365,7 @@ export interface AppSettings {
   manualNitro: boolean;
   crashPhotoEnabled?: boolean;
   showPhotoButton?: boolean;
+  ghostCarEnabled?: boolean;
 }
 
 export type DailyTaskKind = 'distance' | 'flips' | 'radars';
@@ -388,6 +402,9 @@ export interface SavedProfile {
   watermelonTotalDelivered: number;
   watermelonBestDelivered: number;
   weddingVictories: number;
+  tutorialCompleted: boolean;
+  ghostReplaysByMap: Partial<Record<MapId, GhostSample[]>>;
+  stats: PlayerStats;
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;

@@ -9,6 +9,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DailyBonusModal } from './src/components/DailyBonusModal';
 import { DailyTasksModal } from './src/components/DailyTasksModal';
 import { SettingsModal } from './src/components/SettingsModal';
+import { StatsModal, getCrashZoneLabel } from './src/components/StatsModal';
 import { PRELOAD_BOOT_ASSETS, UI_ASSETS } from './src/data/assets';
 import { getMapById } from './src/data/maps';
 import {
@@ -23,6 +24,8 @@ import { GarageScreen, type GarageTab } from './src/screens/GarageScreen';
 import { MainMenuScreen } from './src/screens/MainMenuScreen';
 import type {
   AppSettings,
+  GameOverReason,
+  GhostSample,
   LicensePlateId,
   MapId,
   MissionId,
@@ -52,6 +55,7 @@ export default function App() {
   const [activeMissionVehicleId, setActiveMissionVehicleId] =
     useState<VehicleId | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [dailyTasksOpen, setDailyTasksOpen] = useState(false);
   const [dailyBonusOpen, setDailyBonusOpen] = useState(false);
   const [isNarrowPortraitWeb, setIsNarrowPortraitWeb] = useState(false);
@@ -399,7 +403,12 @@ export default function App() {
       finalRunBlackGold: number = 0,
       isTestDriveRun: boolean = false,
       completedMissionId?: MissionId,
-      deliveredMelons: number = 0
+      deliveredMelons: number = 0,
+      runMeta?: {
+        ghostSamples?: GhostSample[];
+        smoothLandings?: number;
+        crashReason?: GameOverReason;
+      }
     ): { nextProfile: SavedProfile; isNewRecord: boolean } => {
       const cur = profileRef.current;
       const effectiveMapId = isTestDriveRun && testDrive?.mapId ? testDrive.mapId : cur.selectedMapId;
@@ -456,6 +465,35 @@ export default function App() {
           ? cur.weddingVictories + 1
           : cur.weddingVictories;
 
+      const nextGhostReplaysByMap =
+        isNewRecord &&
+        runMeta?.ghostSamples &&
+        runMeta.ghostSamples.length >= 2
+          ? {
+              ...cur.ghostReplaysByMap,
+              [effectiveMapId]: runMeta.ghostSamples.slice(0, 900),
+            }
+          : cur.ghostReplaysByMap;
+
+      const prevStats = cur.stats ?? {
+        totalDistanceMeters: 0,
+        totalSmoothLandings: 0,
+        crashZoneCounts: {},
+      };
+      const nextCrashZoneCounts = { ...prevStats.crashZoneCounts };
+      if (runMeta?.crashReason === 'CRASH') {
+        const zone = getCrashZoneLabel(Math.max(0, Math.floor(finalDistance)));
+        nextCrashZoneCounts[zone] = (nextCrashZoneCounts[zone] ?? 0) + 1;
+      }
+      const nextStats = {
+        totalDistanceMeters:
+          prevStats.totalDistanceMeters + Math.max(0, Math.floor(finalDistance)),
+        totalSmoothLandings:
+          prevStats.totalSmoothLandings +
+          Math.max(0, Math.floor(runMeta?.smoothLandings ?? 0)),
+        crashZoneCounts: nextCrashZoneCounts,
+      };
+
       const nextProfile: SavedProfile = {
         ...cur,
         totalCoins: cur.totalCoins + awardedCoins,
@@ -466,6 +504,8 @@ export default function App() {
         watermelonTotalDelivered: nextWatermelonTotal,
         watermelonBestDelivered: nextWatermelonBest,
         weddingVictories: nextWeddingVictories,
+        ghostReplaysByMap: nextGhostReplaysByMap,
+        stats: nextStats,
         dailyTasks: {
           ...cur.dailyTasks,
           tasks: updatedTasks,
@@ -484,6 +524,17 @@ export default function App() {
     },
     [activeMissionId, persistProfile, testDrive]
   );
+
+  const handleCompleteTutorial = useCallback(() => {
+    const cur = profileRef.current;
+    if (cur.tutorialCompleted) return;
+    persistProfile({ ...cur, tutorialCompleted: true });
+  }, [persistProfile]);
+
+  const handleReplayTutorial = useCallback(() => {
+    const cur = profileRef.current;
+    persistProfile({ ...cur, tutorialCompleted: false });
+  }, [persistProfile]);
 
   const handleLaunchGame = useCallback(() => {
     if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
@@ -666,8 +717,10 @@ export default function App() {
                 onCommitRun={handleCommitRun}
                 onSpendBlackGold={handleSpendBlackGold}
                 onRecordDailyProgress={handleRecordDailyProgress}
+                onCompleteTutorial={handleCompleteTutorial}
                 onOpenGarage={() => handleOpenGarage('upgrades', true)}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onOpenStats={() => setStatsOpen(true)}
                 onReturnHome={handleReturnHome}
                 onToggleSound={handleToggleSound}
               />
@@ -677,8 +730,16 @@ export default function App() {
               visible={settingsOpen}
               settings={profile.settings}
               onUpdateSettings={handleUpdateSettings}
+              onOpenStats={() => setStatsOpen(true)}
+              onReplayTutorial={handleReplayTutorial}
               onResetProgress={handleResetProgress}
               onClose={() => setSettingsOpen(false)}
+            />
+
+            <StatsModal
+              visible={statsOpen}
+              profile={profile}
+              onClose={() => setStatsOpen(false)}
             />
 
             <DailyTasksModal

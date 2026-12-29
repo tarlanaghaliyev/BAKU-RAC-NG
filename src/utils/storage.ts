@@ -10,9 +10,11 @@ import type {
   AppSettings,
   DailyTaskItem,
   DailyTasksState,
+  GhostSample,
   LicensePlateId,
   MapId,
   MissionId,
+  PlayerStats,
   SavedProfile,
   VehicleId,
   VehicleUpgrades,
@@ -171,6 +173,15 @@ export function createDefaultSettings(): AppSettings {
     manualNitro: true,
     crashPhotoEnabled: true,
     showPhotoButton: false,
+    ghostCarEnabled: true,
+  };
+}
+
+export function createDefaultStats(): PlayerStats {
+  return {
+    totalDistanceMeters: 0,
+    totalSmoothLandings: 0,
+    crashZoneCounts: {},
   };
 }
 
@@ -191,6 +202,9 @@ export function createDefaultProfile(): SavedProfile {
     watermelonTotalDelivered: 0,
     watermelonBestDelivered: 0,
     weddingVictories: 0,
+    tutorialCompleted: false,
+    ghostReplaysByMap: {},
+    stats: createDefaultStats(),
     selectedVehicleId: 'car_07',
     selectedMapId: 'map_bulvar',
     selectedPlate: '10-YX-007',
@@ -326,6 +340,55 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
       typeof rawSettings?.showPhotoButton === 'boolean'
         ? rawSettings.showPhotoButton
         : false,
+    ghostCarEnabled:
+      typeof rawSettings?.ghostCarEnabled === 'boolean'
+        ? rawSettings.ghostCarEnabled
+        : true,
+  };
+
+  const ghostReplaysByMap: Partial<Record<MapId, GhostSample[]>> = {};
+  const rawGhosts = raw.ghostReplaysByMap as Record<string, unknown> | undefined;
+  if (rawGhosts && typeof rawGhosts === 'object') {
+    for (const [k, v] of Object.entries(rawGhosts)) {
+      const mapped = mapMapId(k);
+      if (mapped && Array.isArray(v) && v.length >= 2) {
+        const cleaned: GhostSample[] = [];
+        const limit = Math.min(v.length, 900);
+        for (let i = 0; i < limit; i++) {
+          const s = v[i];
+          if (
+            Array.isArray(s) &&
+            s.length === 4 &&
+            typeof s[0] === 'number' &&
+            typeof s[1] === 'number' &&
+            typeof s[2] === 'number' &&
+            typeof s[3] === 'number' &&
+            Number.isFinite(s[0]) &&
+            Number.isFinite(s[1]) &&
+            Number.isFinite(s[2]) &&
+            Number.isFinite(s[3])
+          ) {
+            cleaned.push([s[0], s[1], s[2], s[3]]);
+          }
+        }
+        if (cleaned.length >= 2) ghostReplaysByMap[mapped] = cleaned;
+      }
+    }
+  }
+
+  const rawStats = raw.stats as Partial<PlayerStats> | undefined;
+  const crashZoneCounts: Record<string, number> = {};
+  if (rawStats?.crashZoneCounts && typeof rawStats.crashZoneCounts === 'object') {
+    for (const [zk, zv] of Object.entries(rawStats.crashZoneCounts)) {
+      if (typeof zv === 'number' && Number.isFinite(zv) && zv > 0) {
+        crashZoneCounts[zk] = Math.floor(zv);
+      }
+    }
+  }
+  const stats: PlayerStats = {
+    totalDistanceMeters: sanitizeDist(rawStats?.totalDistanceMeters),
+    totalSmoothLandings: sanitizeDist(rawStats?.totalSmoothLandings),
+    crashZoneCounts,
   };
 
   const bestDistanceByMap = { ...def.bestDistanceByMap };
@@ -409,6 +472,9 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
     watermelonTotalDelivered: sanitizeDist(raw.watermelonTotalDelivered),
     watermelonBestDelivered: sanitizeDist(raw.watermelonBestDelivered),
     weddingVictories: sanitizeDist(raw.weddingVictories),
+    tutorialCompleted: Boolean(raw.tutorialCompleted),
+    ghostReplaysByMap,
+    stats,
     selectedVehicleId,
     selectedMapId,
     selectedPlate,

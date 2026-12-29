@@ -1277,9 +1277,18 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       weddingHornBubbles = [];
       weddingNotes = [];
       nitroFlameLevel = 0;
+      runSmoothLandings = 0;
+      ghostRecSamples = [];
+      ghostSampleTimer = 0;
+      ghostPlayCursor = 0;
 
       spawnWorldAhead(car.x + 190);
     }
+
+    var runSmoothLandings = 0;
+    var ghostRecSamples = [];
+    var ghostSampleTimer = 0;
+    var ghostPlayCursor = 0;
 
     function getCargoMaxCount() {
       if (activeConfig.vehicleId === 'car_moped') return 4;
@@ -1392,6 +1401,11 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           radar: radarCoins,
         },
         snapshotUri: snapshotUri || undefined,
+        smoothLandings: runSmoothLandings,
+        ghostSamples:
+          !activeConfig.missionId && ghostRecSamples.length >= 2
+            ? ghostRecSamples
+            : undefined,
       };
       if (extra) {
         if (extra.missionId) payload.missionId = extra.missionId;
@@ -1917,6 +1931,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
                 }
 
                 AudioEngine.playCoin();
+                runSmoothLandings++;
                 var smoothLabel = '✨ YUMŞAQ ENİŞ! +' + smoothBonus;
                 addPopup(car.x, car.y + 2.15, smoothLabel, '#FDE047', 1.15, true);
                 awardFestivityBurst('YUMŞAQ ENİŞ');
@@ -2381,14 +2396,15 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           convoySpeed += (targetSpd - convoySpeed) * Math.min(1, 3.2 * dt);
           convoyLeadX += convoySpeed * dt;
 
-          // Update each of the 3 convoy vehicles smoothly onto the terrain
+          // Update each of the 3 convoy vehicles smoothly onto front & rear axle terrain heights (zero float/sink)
           for (var ci = 0; ci < convoyCars.length; ci++) {
             var cv = convoyCars[ci];
             cv.x = convoyLeadX + cv.offset;
-            cv.y = terrainHeight(cv.x);
-            var cSlope = (terrainHeight(cv.x + 1.1) - terrainHeight(cv.x - 1.1)) * 0.45;
-            var cTargetAng = Math.atan(cSlope);
-            cv.angle += (cTargetAng - cv.angle) * Math.min(1, 9.5 * dt);
+            var yRear = terrainHeight(cv.x - 1.15);
+            var yFront = terrainHeight(cv.x + 1.15);
+            cv.y = 0.5 * (yRear + yFront);
+            var cTargetAng = Math.atan2(yFront - yRear, 2.3);
+            cv.angle += (cTargetAng - cv.angle) * Math.min(1, 10.5 * dt);
           }
 
           // Emit floating musical notes (♪ ♫) and festive rose petals / confetti when convoy is in view
@@ -2554,6 +2570,20 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         for (var sg = 0; sg < seagulls.length; sg++) {
           seagulls[sg].x -= (seagulls[sg].speed + (activeConfig.hasXezriWind ? windStrength * 0.032 : 0)) * dt;
           if (seagulls[sg].x < -0.14) seagulls[sg].x = 1.14;
+        }
+      }
+
+      // Personal Best Ghost Car recording (every 0.25s during Sərbəst Sürüş, capped at 900 samples)
+      if (!activeConfig.missionId && !isGameOver && ghostRecSamples.length < 900) {
+        ghostSampleTimer += dt;
+        if (ghostRecSamples.length === 0 || ghostSampleTimer >= 0.25) {
+          ghostSampleTimer = 0;
+          ghostRecSamples.push([
+            Math.round(simTime * 100) / 100,
+            Math.round(car.x * 100) / 100,
+            Math.round(car.y * 100) / 100,
+            Math.round(car.angle * 100) / 100,
+          ]);
         }
       }
 
@@ -4407,7 +4437,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         // Crisp right/left edge directional indicator pill whenever the 3-car convoy is outside the camera viewport
         var convoyCenterX = convoyLeadX - 12.5;
         var deltaM = convoyCenterX - car.x;
-        if (!anyConvoyVisible && deltaM > 20 && !isGameOver) {
+        if (!anyConvoyVisible && deltaM > 16 && !isGameOver) {
           var aheadM = Math.max(1, Math.round(deltaM));
           var aheadText = '🎊 Karvan → ' + aheadM + 'm';
           ctx.save();
@@ -4426,12 +4456,12 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.textBaseline = 'middle';
           ctx.fillText(aheadText, badgeX - pillW * 0.5, badgeY);
           ctx.restore();
-        } else if (!anyConvoyVisible && deltaM < -28 && !isGameOver) {
-          var behindM = Math.abs(Math.round(deltaM));
-          var behindText = '⬅️ Karvan geridə: ' + behindM + 'm (Yavaşla!)';
+        } else if (!anyConvoyVisible && deltaM < -16 && !isGameOver) {
+          var behindM = Math.max(1, Math.abs(Math.round(deltaM)));
+          var behindText = '← Karvan ' + behindM + 'm';
           ctx.save();
-          ctx.font = '900 11.5px sans-serif';
-          var lPillW = Math.max(196, ctx.measureText(behindText).width + 24);
+          ctx.font = '900 12px sans-serif';
+          var lPillW = Math.max(124, ctx.measureText(behindText).width + 24);
           var lBadgeX = 16;
           var lBadgeY = height * 0.42;
           ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
@@ -4488,6 +4518,79 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       }
     }
 
+    // Personal Best Ghost Car ("REKORD KÖLGƏSİ") rendered as a glowing cyan/gold 0.35-alpha silhouette
+    function drawGhostCar(camX, camY, ppm) {
+      if (activeConfig.missionId || activeConfig.ghostEnabled === false) return;
+      var samples = activeConfig.ghostSamples;
+      if (!samples || samples.length < 2) return;
+      var lastIdx = samples.length - 1;
+      if (simTime > samples[lastIdx][0] + 1.5) return;
+
+      while (ghostPlayCursor < lastIdx - 1 && samples[ghostPlayCursor + 1][0] < simTime) {
+        ghostPlayCursor++;
+      }
+      var s0 = samples[ghostPlayCursor];
+      var s1 = samples[Math.min(lastIdx, ghostPlayCursor + 1)];
+      var span = Math.max(0.001, s1[0] - s0[0]);
+      var frac = Math.max(0, Math.min(1, (simTime - s0[0]) / span));
+      var gx = s0[1] + (s1[1] - s0[1]) * frac;
+      var gy = s0[2] + (s1[2] - s0[2]) * frac;
+      var gAng = s0[3] + (s1[3] - s0[3]) * frac;
+
+      var gPt = worldToScreen(gx, gy, camX, camY, ppm);
+      if (gPt.sx < -220 || gPt.sx > width + 220) return;
+
+      var rearOffX = P.rearMountX * ppm;
+      var frontOffX = P.frontMountX * ppm;
+      var axleSpanPx = frontOffX - rearOffX;
+      var spriteW = axleSpanPx / Math.max(0.35, spriteLayout.uFront - spriteLayout.uRear);
+      var spriteH = spriteW / Math.max(0.8, spriteLayout.aspect);
+      var spriteLeft = rearOffX - spriteLayout.uRear * spriteW;
+      var archCenterY = (P.mountY + P.strutRest) * ppm;
+      var spriteTop = archCenterY - spriteLayout.vAxle * spriteH;
+
+      var bodyImg = getImg('chassis');
+      ctx.save();
+      ctx.translate(gPt.sx, gPt.sy);
+      ctx.rotate(-gAng);
+      ctx.globalAlpha = 0.35;
+      ctx.shadowColor = '#38BDF8';
+      ctx.shadowBlur = 14;
+      if (bodyImg && bodyImg.complete && bodyImg.naturalWidth > 0) {
+        ctx.drawImage(bodyImg, spriteLeft, spriteTop, spriteW, spriteH);
+        // Subtle cyan/gold ghost sheen overlay
+        ctx.globalCompositeOperation = 'source-atop';
+        var gGrad = ctx.createLinearGradient(spriteLeft, spriteTop, spriteLeft + spriteW, spriteTop + spriteH);
+        gGrad.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
+        gGrad.addColorStop(1, 'rgba(253, 224, 71, 0.45)');
+        ctx.fillStyle = gGrad;
+        ctx.fillRect(spriteLeft, spriteTop, spriteW, spriteH);
+      } else {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.6)';
+        roundRectPath(spriteLeft, spriteTop, spriteW, spriteH * 0.72, 10);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Tiny floating "REKORD" label above the ghost car
+      ctx.save();
+      ctx.globalAlpha = 0.86;
+      var labelY = gPt.sy + spriteTop - 16;
+      ctx.font = '900 9.5px sans-serif';
+      var lw = 54;
+      ctx.fillStyle = 'rgba(8, 20, 38, 0.78)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.lineWidth = 1.2;
+      roundRectPath(gPt.sx - lw * 0.5, labelY - 9, lw, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7DD3FC';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('REKORD', gPt.sx, labelY + 0.5);
+      ctx.restore();
+    }
+
     function render(alpha) {
       var camX = lerp(prevCam.x, cam.x, alpha);
       var camY = lerp(prevCam.y, cam.y, alpha);
@@ -4506,6 +4609,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       drawPickups(camX, camY, ppm);
       try {
         drawMissionWorld(camX, camY, ppm);
+      } catch (e) {}
+      try {
+        drawGhostCar(camX, camY, ppm);
       } catch (e) {}
       drawVehicle(alpha, camX, camY, ppm);
       drawWeatherParticlesAndStreaks(camX, camY, ppm);
@@ -4570,6 +4676,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       },
       setCrashPhotoEnabled: function (enabled) {
         activeConfig.crashPhotoEnabled = !!enabled;
+      },
+      setGhostEnabled: function (enabled) {
+        activeConfig.ghostEnabled = !!enabled;
       },
       restart: function (newBestDistance) {
         AudioEngine.unlock();
@@ -4708,6 +4817,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       else if (msg.type === 'SET_NITRO') B.setNitro(msg.active);
       else if (msg.type === 'SET_MANUAL_NITRO') B.setManualNitro(msg.enabled);
       else if (msg.type === 'SET_CRASH_PHOTO') B.setCrashPhotoEnabled(msg.enabled);
+      else if (msg.type === 'SET_GHOST_ENABLED') B.setGhostEnabled(msg.enabled);
       else if (msg.type === 'SET_MISSION_FULL_REWARD') B.setMissionFullReward(msg.available);
       else if (msg.type === 'BAZAAR_SELL') B.sellAtBazaar();
       else if (msg.type === 'BAZAAR_CONTINUE') B.continueFromBazaar();

@@ -30,6 +30,7 @@ interface GameHudProps {
   onRestart: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
+  onOpenStats: () => void;
   onReturnHome: () => void;
   onToggleSound: () => void;
   onToggleDebugFps: () => void;
@@ -58,6 +59,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRestart,
   onOpenGarage,
   onOpenSettings,
+  onOpenStats,
   onReturnHome,
   onToggleSound,
 }) => {
@@ -899,7 +901,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     fontWeight: '800',
                   }}
                 >
-                  +35% Benzin · +2 🍉 əlavə · daha yüksək qiymət!
+                  +35% Benzin · daha yüksək bazar qiyməti!
                 </Text>
               </Pressable>
             </View>
@@ -907,7 +909,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </View>
       ) : null}
 
-      {/* Pause Modal (FASILƏ) holding Səs, Ayarlar, Davam et, Yenidən, Təkmilləşdir, Ana Menyu */}
+      {/* Pause Modal (FASILƏ) holding Səs, Statistika, Ayarlar, Davam et, Yenidən, Təkmilləşdir, Ana Menyu */}
       {isPaused && !uiState.isGameOver && !uiState.bazaarCheckpoint ? (
         <View style={styles.modalBackdrop}>
           <View style={styles.pauseCard}>
@@ -927,8 +929,22 @@ export const GameHud: React.FC<GameHudProps> = ({
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.pauseToggleText} numberOfLines={1}>
-                  {uiState.soundEnabled ? '🔊 Səs: Açıq' : '🔇 Səs: Bağlı'}
+                <Text style={styles.pauseToggleText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+                  {uiState.soundEnabled ? '🔊 Səs' : '🔇 Səssiz'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Statistika"
+                onPress={onOpenStats}
+                style={({ pressed }) => [
+                  styles.pauseToggleBtn,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <Text style={styles.pauseToggleText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+                  📊 Statistika
                 </Text>
               </Pressable>
 
@@ -941,7 +957,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.pauseToggleText} numberOfLines={1}>
+                <Text style={styles.pauseToggleText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
                   ⚙ Ayarlar
                 </Text>
               </Pressable>

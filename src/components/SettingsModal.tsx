@@ -6,17 +6,21 @@ interface SettingsModalProps {
   visible: boolean;
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onOpenStats: () => void;
+  onReplayTutorial: () => void;
   onResetProgress: () => void;
   onClose: () => void;
 }
 
 /**
- * Clean landscape Settings modal (Sound, Music/Wind, Haptics, and 2-step Reset Progress).
+ * Clean landscape Settings modal (Sound, Music/Wind, Haptics, Ghost Car, Stats, Replay Tutorial, and 2-step Reset Progress).
  */
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   visible,
   settings,
   onUpdateSettings,
+  onOpenStats,
+  onReplayTutorial,
   onResetProgress,
   onClose,
 }) => {
@@ -105,13 +109,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <View style={styles.rowText}>
                   <Text style={styles.rowLabel}>Manual Çay Nitro</Text>
                   <Text style={styles.rowSub}>
-                    Açıq: düymə ilə özün işə sal · Bağlı: çay götürəndə avtomatik
+                    Açıq: düymə ilə özün işə sal · Bağlı: avtomatik
                   </Text>
                 </View>
                 <Switch
                   value={settings.manualNitro}
                   onValueChange={(v) => onUpdateSettings({ manualNitro: v })}
                   trackColor={{ false: '#334155', true: '#F59E0B' }}
+                  thumbColor="#F8FAFC"
+                />
+              </View>
+
+              <View style={styles.row}>
+                <View style={styles.rowText}>
+                  <Text style={styles.rowLabel}>Rekord Kölgəsi (Ghost)</Text>
+                  <Text style={styles.rowSub}>
+                    Şəxsi rekordunla canlı yarış
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.ghostCarEnabled !== false}
+                  onValueChange={(v) =>
+                    onUpdateSettings({ ghostCarEnabled: v })
+                  }
+                  trackColor={{ false: '#334155', true: '#38BDF8' }}
                   thumbColor="#F8FAFC"
                 />
               </View>
@@ -131,6 +152,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   trackColor={{ false: '#334155', true: '#38BDF8' }}
                   thumbColor="#F8FAFC"
                 />
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Statistika"
+                  onPress={() => {
+                    onClose();
+                    onOpenStats();
+                  }}
+                  style={({ pressed }) => [
+                    styles.cancelBtn,
+                    {
+                      borderColor: 'rgba(56, 189, 248, 0.55)',
+                      backgroundColor: 'rgba(14, 116, 144, 0.25)',
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={[styles.cancelBtnText, { color: '#7DD3FC' }]} numberOfLines={1}>
+                    📊 Statistika
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Təlimi yenidən göstər"
+                  onPress={() => {
+                    onReplayTutorial();
+                    onClose();
+                  }}
+                  style={({ pressed }) => [
+                    styles.cancelBtn,
+                    {
+                      borderColor: 'rgba(250, 204, 21, 0.5)',
+                      backgroundColor: 'rgba(161, 98, 7, 0.22)',
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={[styles.cancelBtnText, { color: '#FEF08A' }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
+                    🎓 Təlimi yenidən göstər
+                  </Text>
+                </Pressable>
               </View>
 
               <View style={styles.divider} />
