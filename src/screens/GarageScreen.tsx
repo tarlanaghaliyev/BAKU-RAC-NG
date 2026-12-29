@@ -173,9 +173,11 @@ type UnlockTarget =
 interface GarageScreenProps {
   profile: SavedProfile;
   initialTab?: GarageTab;
+  openedFromGame?: boolean;
   onBuyUpgrade: (key: UpgradeKey) => void;
   onSelectOrUnlockVehicle: (vehicleId: VehicleId) => void;
   onSelectOrUnlockMap: (mapId: MapId) => void;
+  onLaunchWithMap: (mapId: MapId, testVehicleId?: VehicleId) => void;
   onStartTestDrive: (cfg: TestDriveConfig) => void;
   onSelectPlate: (plate: LicensePlateId) => void;
   onUnlockVipPlate: (plate: LicensePlateId, cost: number) => void;
@@ -206,17 +208,19 @@ const StatMiniBar: React.FC<{ label: string; value: number; color: string }> = (
 );
 
 /**
- * Compact Studio Garage with vibrant `bg_garage.jpg` (no heavy dark overlay scrim),
- * horizontal swipeable carousels for all 17 Vehicles & 9 Azerbaijan Maps,
- * Free Test Drive ("Test Sürüşü") on locked vehicles & maps,
- * Qara Qızıl balance & VIP Plates, and safe-area-padded "Nömrəni dəyiş ↻" control.
+ * Sequential Play Flow & Optional Upgrades Workshop:
+ * Step 1 ('vehicles'): Maşın Seçimi (17 cars, Test Sürüşü, optional Təkmilləşdir)
+ * Step 2 ('maps'): Xəritə Seçimi (9 maps, tapping any unlocked map or Test Sürüşü auto-starts race)
+ * Workshop ('upgrades'): Mühərrik, Asqı, Təkər, Çən & Nömrə (opened from Step 1 or Pause/Game Over)
  */
 export const GarageScreen: React.FC<GarageScreenProps> = ({
   profile,
-  initialTab = 'upgrades',
+  initialTab = 'vehicles',
+  openedFromGame = false,
   onBuyUpgrade,
   onSelectOrUnlockVehicle,
   onSelectOrUnlockMap,
+  onLaunchWithMap,
   onStartTestDrive,
   onSelectPlate,
   onUnlockVipPlate,
@@ -231,11 +235,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   const vehiclesScrollXRef = useRef(0);
   const mapsScrollXRef = useRef(0);
   const [activeTab, setActiveTab] = useState<GarageTab>(initialTab);
+  const [pendingTestVehicleId, setPendingTestVehicleId] =
+    useState<VehicleId | null>(null);
   const [unlockTarget, setUnlockTarget] = useState<UnlockTarget | null>(null);
   const [plateModalOpen, setPlateModalOpen] = useState(false);
 
   useEffect(() => {
     setActiveTab(initialTab);
+    if (initialTab !== 'maps') {
+      setPendingTestVehicleId(null);
+    }
   }, [initialTab]);
 
   const scrollCarouselBy = (tab: 'vehicles' | 'maps', deltaPx: number) => {
@@ -353,6 +362,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   };
 
   const selectedVehicle = getVehicleById(profile.selectedVehicleId);
+  const step2Vehicle = pendingTestVehicleId
+    ? getVehicleById(pendingTestVehicleId)
+    : selectedVehicle;
   const selectedMap = getMapById(profile.selectedMapId);
   const currentUpgrades = profile.upgradesByVehicle[profile.selectedVehicleId];
   const selectedMapBest = profile.bestDistanceByMap[profile.selectedMapId] ?? 0;
@@ -365,29 +377,55 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     setPlateModalOpen(true);
   };
 
+  const handleProceedToMaps = () => {
+    setPendingTestVehicleId(null);
+    setActiveTab('maps');
+  };
+
   const handleVehicleAction = (veh: VehicleDefinition) => {
     playEngineRev(veh.id);
     const unlocked = profile.unlockedVehicles.includes(veh.id);
     if (unlocked) {
-      onSelectOrUnlockVehicle(veh.id);
+      setPendingTestVehicleId(null);
+      if (profile.selectedVehicleId === veh.id) {
+        // Already selected -> advance directly to Step 2: Xəritə Seçimi
+        setActiveTab('maps');
+      } else {
+        onSelectOrUnlockVehicle(veh.id);
+      }
     } else {
       setUnlockTarget({ kind: 'vehicle', item: veh });
     }
   };
 
+  const handleTestDriveVehicle = (veh: VehicleDefinition) => {
+    playEngineRev(veh.id);
+    setPendingTestVehicleId(veh.id);
+    setActiveTab('maps');
+  };
+
   const handleMapAction = (map: MapDefinition) => {
     const unlocked = profile.unlockedMaps.includes(map.id);
     if (unlocked) {
-      onSelectOrUnlockMap(map.id);
+      // Step 2: Selecting any unlocked map auto-starts the race immediately
+      onLaunchWithMap(map.id, pendingTestVehicleId ?? undefined);
     } else {
       setUnlockTarget({ kind: 'map', item: map });
     }
+  };
+
+  const handleTestDriveMap = (map: MapDefinition) => {
+    onStartTestDrive({
+      vehicleId: pendingTestVehicleId ?? undefined,
+      mapId: map.id,
+    });
   };
 
   const handleConfirmUnlock = () => {
     if (!unlockTarget) return;
     if (unlockTarget.kind === 'vehicle') {
       if (profile.totalCoins >= unlockTarget.item.unlockCost) {
+        setPendingTestVehicleId(null);
         onSelectOrUnlockVehicle(unlockTarget.item.id);
         setUnlockTarget(null);
       }
@@ -416,74 +454,112 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           },
         ]}
       >
-        {/* TOP HEADER BAR */}
+        {/* CONTEXTUAL SEQUENTIAL HEADER BAR */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Ana Menyu"
-              onPress={onReturnHome}
-              style={({ pressed }) => [
-                styles.homeButton,
-                pressed && styles.pressedScale,
-              ]}
-            >
-              <Text style={styles.homeButtonText}>⌂ Ana Menyu</Text>
-            </Pressable>
-            <Text style={styles.headerTitle}>QARAJ</Text>
-          </View>
+            {activeTab === 'vehicles' ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ana Menyu"
+                  onPress={onReturnHome}
+                  style={({ pressed }) => [
+                    styles.homeButton,
+                    pressed && styles.pressedScale,
+                  ]}
+                >
+                  <Text style={styles.homeButtonText}>← Ana Menyu</Text>
+                </Pressable>
+                <View style={styles.stepPill}>
+                  <Text style={styles.stepNumText}>1/2</Text>
+                  <Text style={styles.stepTitleText}>MAŞIN SEÇİMİ</Text>
+                </View>
+              </>
+            ) : null}
 
-          <View style={styles.tabsRow}>
-            <Pressable
-              onPress={() => setActiveTab('upgrades')}
-              style={[
-                styles.tabButton,
-                activeTab === 'upgrades' && styles.tabButtonActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabButtonText,
-                  activeTab === 'upgrades' && styles.tabButtonTextActive,
-                ]}
-              >
-                Təkmilləşdir
-              </Text>
-            </Pressable>
+            {activeTab === 'maps' ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Maşınlar"
+                  onPress={() => setActiveTab('vehicles')}
+                  style={({ pressed }) => [
+                    styles.homeButton,
+                    pressed && styles.pressedScale,
+                  ]}
+                >
+                  <Text style={styles.homeButtonText}>← Maşınlar</Text>
+                </Pressable>
+                <View style={styles.stepPill}>
+                  <Text style={styles.stepNumText}>2/2</Text>
+                  <Text style={styles.stepTitleText}>XƏRİTƏ SEÇİMİ</Text>
+                </View>
+                <View
+                  style={[
+                    styles.chosenCarBadge,
+                    pendingTestVehicleId ? styles.chosenCarBadgeTest : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chosenCarBadgeText,
+                      pendingTestVehicleId
+                        ? styles.chosenCarBadgeTextTest
+                        : null,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {pendingTestVehicleId
+                      ? `🧪 Test: ${step2Vehicle.name}`
+                      : `🚗 ${step2Vehicle.name}`}
+                  </Text>
+                </View>
+              </>
+            ) : null}
 
-            <Pressable
-              onPress={() => setActiveTab('vehicles')}
-              style={[
-                styles.tabButton,
-                activeTab === 'vehicles' && styles.tabButtonActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabButtonText,
-                  activeTab === 'vehicles' && styles.tabButtonTextActive,
-                ]}
-              >
-                Maşınlar ({VEHICLES.length})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setActiveTab('maps')}
-              style={[
-                styles.tabButton,
-                activeTab === 'maps' && styles.tabButtonActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabButtonText,
-                  activeTab === 'maps' && styles.tabButtonTextActive,
-                ]}
-              >
-                Xəritələr ({MAPS.length})
-              </Text>
-            </Pressable>
+            {activeTab === 'upgrades' ? (
+              <>
+                {openedFromGame ? (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Ana Menyu"
+                      onPress={onReturnHome}
+                      style={({ pressed }) => [
+                        styles.homeButton,
+                        pressed && styles.pressedScale,
+                      ]}
+                    >
+                      <Text style={styles.homeButtonText}>← Ana Menyu</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Maşın Seçimi"
+                      onPress={() => setActiveTab('vehicles')}
+                      style={({ pressed }) => [
+                        styles.homeButton,
+                        pressed && styles.pressedScale,
+                      ]}
+                    >
+                      <Text style={styles.homeButtonText}>Maşınlar</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Maşın Seçiminə Qayıt"
+                    onPress={() => setActiveTab('vehicles')}
+                    style={({ pressed }) => [
+                      styles.homeButton,
+                      pressed && styles.pressedScale,
+                    ]}
+                  >
+                    <Text style={styles.homeButtonText}>← Maşın Seçimi</Text>
+                  </Pressable>
+                )}
+                <Text style={styles.headerTitle}>TƏKMİLLƏŞDİR</Text>
+              </>
+            ) : null}
           </View>
 
           <View style={styles.headerRight}>
@@ -513,6 +589,20 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               </Text>
             </View>
 
+            {activeTab === 'vehicles' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Təkmilləşdir"
+                onPress={() => setActiveTab('upgrades')}
+                style={({ pressed }) => [
+                  styles.upgradeHeaderBtn,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <Text style={styles.upgradeHeaderBtnText}>⚙ Təkmilləşdir</Text>
+              </Pressable>
+            ) : null}
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Ayarlar"
@@ -525,17 +615,35 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               <Text style={styles.settingsIconText}>⚙</Text>
             </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="SÜR!"
-              onPress={onDrive}
-              style={({ pressed }) => [
-                styles.driveButton,
-                pressed && styles.pressedScale,
-              ]}
-            >
-              <Text style={styles.driveButtonText}>SÜR! ▶</Text>
-            </Pressable>
+            {activeTab === 'vehicles' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Xəritə Seç"
+                onPress={handleProceedToMaps}
+                style={({ pressed }) => [
+                  styles.driveButton,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <Text style={styles.driveButtonText}>Xəritə Seç ▶</Text>
+              </Pressable>
+            ) : null}
+
+            {activeTab === 'upgrades' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={openedFromGame ? 'SÜR!' : 'Xəritə Seç'}
+                onPress={openedFromGame ? onDrive : handleProceedToMaps}
+                style={({ pressed }) => [
+                  styles.driveButton,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <Text style={styles.driveButtonText}>
+                  {openedFromGame ? 'SÜR! ▶' : 'Xəritə Seç ▶'}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
 
@@ -777,11 +885,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         />
                       </View>
 
-                      {/* Action CTA (with Free Test Drive on locked vehicles) */}
+                      {/* Action CTA (with Free Test Drive on locked vehicles & Xəritə Seç ▶ on selected unlocked car) */}
                       {!unlocked ? (
                         <View style={{ flexDirection: 'row', gap: 6 }}>
                           <Pressable
-                            onPress={() => handleVehicleAction(veh)}
+                            onPress={(e) => {
+                              e?.stopPropagation?.();
+                              handleVehicleAction(veh);
+                            }}
                             style={({ pressed }) => [
                               styles.actionBtn,
                               styles.actionBtnUnlock,
@@ -796,9 +907,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Test Sürüşü"
-                            onPress={() =>
-                              onStartTestDrive({ vehicleId: veh.id })
-                            }
+                            onPress={(e) => {
+                              e?.stopPropagation?.();
+                              handleTestDriveVehicle(veh);
+                            }}
                             style={({ pressed }) => [
                               styles.actionBtn,
                               {
@@ -819,21 +931,61 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                             </Text>
                           </Pressable>
                         </View>
-                      ) : (
-                        <View
-                          style={[
-                            styles.actionBtn,
-                            selected && styles.actionBtnSelected,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.actionBtnText,
-                              selected && styles.actionBtnTextSelected,
+                      ) : selected ? (
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Təkmilləşdir"
+                            onPress={(e) => {
+                              e?.stopPropagation?.();
+                              setActiveTab('upgrades');
+                            }}
+                            style={({ pressed }) => [
+                              styles.actionBtn,
+                              {
+                                flex: 0.92,
+                                backgroundColor: 'rgba(30, 58, 138, 0.86)',
+                                borderColor: 'rgba(147, 197, 253, 0.72)',
+                              },
+                              pressed && styles.pressedScale,
                             ]}
                           >
-                            {selected ? '✓ Seçildi' : 'Seç'}
-                          </Text>
+                            <Text
+                              style={[
+                                styles.actionBtnText,
+                                { color: '#DBEAFE', fontSize: 10.5 },
+                              ]}
+                            >
+                              ⚙ Təkmilləşdir
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Xəritə Seç"
+                            onPress={(e) => {
+                              e?.stopPropagation?.();
+                              handleProceedToMaps();
+                            }}
+                            style={({ pressed }) => [
+                              styles.actionBtn,
+                              styles.actionBtnProceed,
+                              { flex: 1 },
+                              pressed && styles.pressedScale,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.actionBtnText,
+                                { color: '#FFFFFF' },
+                              ]}
+                            >
+                              Xəritə Seç ▶
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <View style={styles.actionBtn}>
+                          <Text style={styles.actionBtnText}>Seç</Text>
                         </View>
                       )}
                     </Pressable>
@@ -883,7 +1035,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 <Text style={styles.plateHintText}>Nömrəni dəyiş ↻</Text>
               </Pressable>
 
-              <Text style={styles.swipeHintText}>← Sürüşdürün ({VEHICLES.length} maşın) →</Text>
+              <Text style={styles.swipeHintText}>
+                Maşını seçin, sonra Xəritə Seç ▶ · ← Sürüşdürün ({VEHICLES.length} maşın) →
+              </Text>
             </View>
           </View>
         ) : null}
@@ -978,7 +1132,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       {!unlocked ? (
                         <View style={{ flexDirection: 'row', gap: 6 }}>
                           <Pressable
-                            onPress={() => handleMapAction(map)}
+                            onPress={(e) => {
+                              e?.stopPropagation?.();
+                              handleMapAction(map);
+                            }}
                             style={({ pressed }) => [
                               styles.actionBtn,
                               styles.actionBtnUnlock,
@@ -993,7 +1150,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Test Sürüşü"
-                            onPress={() => onStartTestDrive({ mapId: map.id })}
+                            onPress={(e) => {
+                              e?.stopPropagation?.();
+                              handleTestDriveMap(map);
+                            }}
                             style={({ pressed }) => [
                               styles.actionBtn,
                               {
@@ -1018,16 +1178,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         <View
                           style={[
                             styles.actionBtn,
-                            selected && styles.actionBtnSelected,
+                            styles.actionBtnProceed,
                           ]}
                         >
                           <Text
                             style={[
                               styles.actionBtnText,
-                              selected && styles.actionBtnTextSelected,
+                              { color: '#FFFFFF' },
                             ]}
                           >
-                            {selected ? '✓ Seçildi' : 'Seç'}
+                            {pendingTestVehicleId ? 'Test Sürüşünə Başla ▶' : 'SÜR ▶'}
                           </Text>
                         </View>
                       )}
@@ -1077,7 +1237,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 <Text style={styles.plateHintText}>Nömrəni dəyiş ↻</Text>
               </Pressable>
 
-              <Text style={styles.swipeHintText}>← Sürüşdürün ({MAPS.length} məkan) →</Text>
+              <Text style={styles.swipeHintText}>
+                Xəritəyə toxun — yarış dərhal başlayacaq! · ← Sürüşdürün ({MAPS.length} məkan) →
+              </Text>
             </View>
           </View>
         ) : null}
@@ -1257,6 +1419,67 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '900',
     letterSpacing: 1.1,
+  },
+  stepPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(30, 58, 138, 0.45)',
+    borderColor: 'rgba(96, 165, 250, 0.48)',
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  stepNumText: {
+    color: '#FDE047',
+    fontSize: 11,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  stepTitleText: {
+    color: '#F8FAFC',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+  },
+  chosenCarBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    borderColor: 'rgba(206, 224, 246, 0.3)',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    maxWidth: 175,
+  },
+  chosenCarBadgeTest: {
+    backgroundColor: 'rgba(14, 116, 144, 0.45)',
+    borderColor: 'rgba(103, 232, 249, 0.65)',
+  },
+  chosenCarBadgeText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  chosenCarBadgeTextTest: {
+    color: '#CFFAFE',
+  },
+  upgradeHeaderBtn: {
+    backgroundColor: 'rgba(30, 58, 138, 0.85)',
+    borderColor: 'rgba(147, 197, 253, 0.72)',
+    borderWidth: 1.1,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  upgradeHeaderBtnText: {
+    color: '#DBEAFE',
+    fontSize: 11.5,
+    fontWeight: '900',
+  },
+  actionBtnProceed: {
+    backgroundColor: '#16A34A',
+    borderColor: '#86EFAC',
   },
   tabsRow: {
     flexDirection: 'row',

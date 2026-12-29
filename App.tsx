@@ -8,7 +8,6 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DailyBonusModal } from './src/components/DailyBonusModal';
 import { DailyTasksModal } from './src/components/DailyTasksModal';
-import { LocalMissionsModal } from './src/components/LocalMissionsModal';
 import { SettingsModal } from './src/components/SettingsModal';
 import { PRELOAD_BOOT_ASSETS, UI_ASSETS } from './src/data/assets';
 import { getMapById } from './src/data/maps';
@@ -17,6 +16,7 @@ import {
   getUpgradeCost,
   getVehicleById,
 } from './src/data/vehicles';
+import { EventsScreen } from './src/screens/EventsScreen';
 import { GameScreen } from './src/screens/GameScreen';
 import { GarageScreen, type GarageTab } from './src/screens/GarageScreen';
 import { MainMenuScreen } from './src/screens/MainMenuScreen';
@@ -39,15 +39,15 @@ import {
   saveProfile,
 } from './src/utils/storage';
 
-type AppScreen = 'menu' | 'garage' | 'game';
+type AppScreen = 'menu' | 'events' | 'garage' | 'game';
 
 export default function App() {
   const [assetsReady, setAssetsReady] = useState(false);
   const [screen, setScreen] = useState<AppScreen>('menu');
-  const [garageTab, setGarageTab] = useState<GarageTab>('upgrades');
+  const [garageTab, setGarageTab] = useState<GarageTab>('vehicles');
+  const [garageOpenedFromGame, setGarageOpenedFromGame] = useState(false);
   const [testDrive, setTestDrive] = useState<TestDriveConfig | null>(null);
   const [activeMissionId, setActiveMissionId] = useState<MissionId | null>(null);
-  const [missionsModalOpen, setMissionsModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dailyTasksOpen, setDailyTasksOpen] = useState(false);
   const [dailyBonusOpen, setDailyBonusOpen] = useState(false);
@@ -459,6 +459,22 @@ export default function App() {
     setScreen('game');
   }, []);
 
+  const handleLaunchWithMap = useCallback(
+    (mapId: MapId, testVehicleId?: VehicleId) => {
+      const cur = profileRef.current;
+      if (cur.unlockedMaps.includes(mapId) && cur.selectedMapId !== mapId) {
+        persistProfile({ ...cur, selectedMapId: mapId });
+      }
+      if (cur.settings.hapticsEnabled && Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      }
+      setActiveMissionId(null);
+      setTestDrive(testVehicleId ? { vehicleId: testVehicleId, mapId } : null);
+      setScreen('game');
+    },
+    [persistProfile]
+  );
+
   const handleStartTestDrive = useCallback((cfg: TestDriveConfig) => {
     if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -472,22 +488,29 @@ export default function App() {
     if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
-    setMissionsModalOpen(false);
     setTestDrive(null);
     setActiveMissionId(missionId);
     setScreen('game');
   }, []);
 
   const handleOpenGarage = useCallback(
-    (tab: GarageTab = 'upgrades') => {
+    (tab: GarageTab = 'vehicles', fromGame: boolean = false) => {
       fireSelectionHaptic();
       setTestDrive(null);
       setActiveMissionId(null);
+      setGarageOpenedFromGame(fromGame);
       setGarageTab(tab);
       setScreen('garage');
     },
     [fireSelectionHaptic]
   );
+
+  const handleOpenEvents = useCallback(() => {
+    fireSelectionHaptic();
+    setTestDrive(null);
+    setActiveMissionId(null);
+    setScreen('events');
+  }, [fireSelectionHaptic]);
 
   const handleClaimDailyBonus = useCallback(() => {
     const cur = profileRef.current;
@@ -532,10 +555,8 @@ export default function App() {
             {screen === 'menu' ? (
               <MainMenuScreen
                 profile={profile}
-                onPlay={handleLaunchGame}
-                onOpenGarage={() => handleOpenGarage('upgrades')}
-                onOpenMaps={() => handleOpenGarage('maps')}
-                onOpenMissions={() => setMissionsModalOpen(true)}
+                onPlay={() => handleOpenGarage('vehicles', false)}
+                onOpenEvents={handleOpenEvents}
                 onOpenDailyTasks={() => setDailyTasksOpen(true)}
                 onOpenDailyBonus={() => setDailyBonusOpen(true)}
                 onToggleSound={handleToggleSound}
@@ -543,13 +564,25 @@ export default function App() {
               />
             ) : null}
 
+            {screen === 'events' ? (
+              <EventsScreen
+                profile={profile}
+                onStartMission={handleStartMission}
+                onChangeVehicle={() => handleOpenGarage('vehicles', false)}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onReturnHome={handleReturnHome}
+              />
+            ) : null}
+
             {screen === 'garage' ? (
               <GarageScreen
                 profile={profile}
                 initialTab={garageTab}
+                openedFromGame={garageOpenedFromGame}
                 onBuyUpgrade={handleBuyUpgrade}
                 onSelectOrUnlockVehicle={handleSelectOrUnlockVehicle}
                 onSelectOrUnlockMap={handleSelectOrUnlockMap}
+                onLaunchWithMap={handleLaunchWithMap}
                 onStartTestDrive={handleStartTestDrive}
                 onSelectPlate={handleSelectPlate}
                 onUnlockVipPlate={handleUnlockVipPlate}
@@ -567,7 +600,7 @@ export default function App() {
                 onCommitRun={handleCommitRun}
                 onSpendBlackGold={handleSpendBlackGold}
                 onRecordDailyProgress={handleRecordDailyProgress}
-                onOpenGarage={() => handleOpenGarage('upgrades')}
+                onOpenGarage={() => handleOpenGarage('upgrades', true)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onReturnHome={handleReturnHome}
                 onToggleSound={handleToggleSound}
@@ -580,13 +613,6 @@ export default function App() {
               onUpdateSettings={handleUpdateSettings}
               onResetProgress={handleResetProgress}
               onClose={() => setSettingsOpen(false)}
-            />
-
-            <LocalMissionsModal
-              visible={missionsModalOpen}
-              completedMissions={profile.completedMissions}
-              onStartMission={handleStartMission}
-              onClose={() => setMissionsModalOpen(false)}
             />
 
             <DailyTasksModal

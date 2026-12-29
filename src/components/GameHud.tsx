@@ -726,14 +726,14 @@ export const GameHud: React.FC<GameHudProps> = ({
             <View style={styles.pauseFooterRow}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Qaraj"
+                accessibilityLabel="Təkmilləşdir"
                 onPress={onOpenGarage}
                 style={({ pressed }) => [
                   styles.modalGarageButton,
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.modalGarageButtonText}>Qaraj</Text>
+                <Text style={styles.modalGarageButtonText}>⚙ Təkmilləşdir</Text>
               </Pressable>
 
               <Pressable
@@ -934,14 +934,14 @@ export const GameHud: React.FC<GameHudProps> = ({
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Qaraj"
+                accessibilityLabel="Təkmilləşdir"
                 onPress={onOpenGarage}
                 style={({ pressed }) => [
                   styles.modalGarageButton,
                   pressed && styles.modalResetButtonPressed,
                 ]}
               >
-                <Text style={styles.modalGarageButtonText}>Qaraj</Text>
+                <Text style={styles.modalGarageButtonText}>⚙ Təkmilləşdir</Text>
               </Pressable>
 
               <Pressable

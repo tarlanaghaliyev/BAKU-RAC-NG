@@ -22,9 +22,7 @@ import { getDailyLoginStatus } from '../utils/storage';
 interface MainMenuScreenProps {
   profile: SavedProfile;
   onPlay: () => void;
-  onOpenGarage: () => void;
-  onOpenMaps: () => void;
-  onOpenMissions: () => void;
+  onOpenEvents: () => void;
   onOpenDailyTasks: () => void;
   onOpenDailyBonus: () => void;
   onToggleSound: () => void;
@@ -33,14 +31,12 @@ interface MainMenuScreenProps {
 
 /**
  * Vibrant fullscreen landscape Main Menu for "Yoxuş: Qafqaz Rallisi".
- * Zero heavy dark overlay scrims so `menu_bg.jpg` stays bright and rich.
+ * Streamlined CTA stack: Hero "OYNA ▶" + secondary "ETKİNLİKLƏR".
  */
 export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   profile,
   onPlay,
-  onOpenGarage,
-  onOpenMaps,
-  onOpenMissions,
+  onOpenEvents,
   onOpenDailyTasks,
   onOpenDailyBonus,
   onToggleSound,
@@ -134,25 +130,6 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 <View style={styles.bonusDot} />
               </Pressable>
             ) : null}
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Yerli Missiyalar"
-              onPress={onOpenMissions}
-              style={({ pressed }) => [
-                styles.dailyGlassBtn,
-                {
-                  borderColor: 'rgba(34, 197, 94, 0.72)',
-                  backgroundColor: 'rgba(13, 34, 30, 0.88)',
-                },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={{ fontSize: 14 }}>🍉</Text>
-              <Text style={[styles.dailyBtnText, { color: '#BBF7D0' }]}>
-                Missiyalar
-              </Text>
-            </Pressable>
 
             <Pressable
               accessibilityRole="button"
@@ -291,30 +268,17 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="QARAJ"
-              onPress={onOpenGarage}
+              accessibilityLabel="ETKİNLİKLƏR"
+              onPress={onOpenEvents}
               style={({ pressed }) => [
-                styles.secondaryButton,
+                styles.eventsButton,
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={styles.secondaryButtonText}>QARAJ</Text>
+              <Text style={styles.eventsButtonText}>ETKİNLİKLƏR</Text>
               <Text style={styles.secondaryHintText}>
-                17 Maşın · Təkmilləşdir
+                🍉 Qarpız Daşıma · 🎊 Toy Karvanı
               </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="XƏRİTƏLƏR"
-              onPress={onOpenMaps}
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.secondaryButtonText}>XƏRİTƏLƏR</Text>
-              <Text style={styles.secondaryHintText}>9 Azərbaycan Məkanı</Text>
             </Pressable>
           </View>
         </View>
@@ -492,23 +456,23 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   buttonsStack: {
-    width: 232,
-    gap: 9,
+    width: 244,
+    gap: 10,
   },
   playButton: {
-    height: 54,
-    borderRadius: 15,
+    height: 60,
+    borderRadius: 16,
     backgroundColor: '#16A34A',
     borderColor: '#86EFAC',
-    borderWidth: 2,
+    borderWidth: 2.2,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
     shadowColor: '#22C55E',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.55,
+    shadowRadius: 14,
+    elevation: 9,
   },
   playButtonPressed: {
     backgroundColor: '#15803D',
@@ -524,26 +488,26 @@ const styles = StyleSheet.create({
   },
   playButtonText: {
     color: '#FFFFFF',
-    fontSize: 21,
+    fontSize: 23,
     fontWeight: '900',
-    letterSpacing: 1.5,
+    letterSpacing: 1.6,
     textShadowColor: 'rgba(0, 0, 0, 0.35)',
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 3,
   },
-  secondaryButton: {
-    height: 45,
-    borderRadius: 13,
-    backgroundColor: 'rgba(13, 20, 35, 0.74)',
-    borderColor: 'rgba(206, 224, 246, 0.44)',
-    borderWidth: 1.3,
+  eventsButton: {
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: 'rgba(13, 20, 35, 0.82)',
+    borderColor: 'rgba(247, 198, 72, 0.62)',
+    borderWidth: 1.4,
     paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
+  eventsButtonText: {
+    color: '#FEF08A',
+    fontSize: 14.5,
     fontWeight: '900',
     letterSpacing: 1.1,
   },
@@ -551,6 +515,7 @@ const styles = StyleSheet.create({
     color: '#CBD5E1',
     fontSize: 10,
     fontWeight: '700',
+    marginTop: 1,
   },
   pressed: {
     opacity: 0.84,
