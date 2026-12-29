@@ -393,6 +393,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         unlock: unlock,
         setSettings: setSettings,
         updateContinuous: updateContinuous,
+        getGear: function () { return currentGear; },
         playCoin: function () {
           if (!actx || !soundEnabled || !unlocked) return;
           var t = actx.currentTime;
@@ -586,23 +587,30 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       var mapId = activeConfig.mapId;
       var o = mapSeedOffset;
 
-      var startRamp = Math.min(1, dist / 75);
+      // Welcoming smooth 0-100m opening zone before escalating cleanly across zones
+      var startRamp = Math.min(1, dist / 95);
       startRamp = startRamp * startRamp * (3 - 2 * startRamp);
-      var diff = Math.min(1, dist / 1450);
+      var diff = Math.min(1, dist / 1200);
 
-      // Lively jump-crest boost kicking in smoothly after 120m
-      var jumpZone = Math.max(0, Math.min(1, (dist - 110) / 140));
+      // Zone II (450m+) & Zone III (750m+) progressive steep climbs & deeper dips/craters
+      var zone2 = Math.max(0, Math.min(1, (dist - 360) / 140));
+      zone2 = zone2 * zone2 * (3 - 2 * zone2);
+      var zone3 = Math.max(0, Math.min(1, (dist - 680) / 160));
+      zone3 = zone3 * zone3 * (3 - 2 * zone3);
+
+      // Lively jump-crest boost kicking in smoothly after 160m
+      var jumpZone = Math.max(0, Math.min(1, (dist - 150) / 120));
       jumpZone = jumpZone * jumpZone * (3 - 2 * jumpZone);
 
-      var amp = 0.72 + startRamp * (1.55 + diff * 3.55);
+      var amp = 0.58 + startRamp * (1.42 + diff * 3.65) + zone2 * 0.85 + zone3 * 1.15;
       if (mapId === 'map_night_f1') {
-        amp = 0.42 + startRamp * (0.95 + diff * 2.15);
+        amp = 0.36 + startRamp * (0.90 + diff * 2.25) + zone2 * 0.55 + zone3 * 0.75;
       } else if (mapId === 'map_bulvar') {
-        amp = 0.52 + startRamp * (1.22 + diff * 2.65);
+        amp = 0.45 + startRamp * (1.15 + diff * 2.75) + zone2 * 0.68 + zone3 * 0.90;
       } else if (mapId === 'map_xinaliq') {
-        amp = 0.88 + startRamp * (1.95 + diff * 4.35);
+        amp = 0.72 + startRamp * (1.85 + diff * 4.45) + zone2 * 1.05 + zone3 * 1.35;
       } else if (mapId === 'map_shahdag' || mapId === 'map_gobustan') {
-        amp = 0.78 + startRamp * (1.75 + diff * 3.95);
+        amp = 0.65 + startRamp * (1.68 + diff * 4.05) + zone2 * 0.95 + zone3 * 1.25;
       }
 
       var h =
@@ -610,13 +618,16 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         Math.sin(x * 0.102 + 1.1 + o) * amp * 0.31 +
         Math.cos(x * 0.185 + 0.5 + o) * amp * 0.15;
 
-      // Exciting jump crests from 120m+ for frequent airtime (HAVADA) & suspension action
+      // Exciting jump crests from 160m+ & deeper valley dips/craters in Zona II/III
       if (jumpZone > 0) {
-        h += Math.sin(x * 0.135 + o * 1.7) * (0.78 + diff * 0.72) * jumpZone;
+        h += Math.sin(x * 0.138 + o * 1.7) * (0.72 + diff * 0.78 + zone2 * 0.42) * jumpZone;
+      }
+      if (zone2 > 0) {
+        h -= Math.pow(Math.max(0, Math.sin(x * 0.072 + o * 0.6)), 3) * (1.15 * zone2 + 0.95 * zone3);
       }
 
       if (mapId === 'map_xinaliq' || mapId === 'map_shahdag' || mapId === 'map_gobustan') {
-        h += Math.sin(x * 0.024 + o) * (1.25 + diff * 2.55) * startRamp;
+        h += Math.sin(x * 0.024 + o) * (1.15 + diff * 2.65) * startRamp;
       }
 
       if (activeConfig.hasCobbleBumps && x > 18) {
@@ -858,11 +869,11 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     }
 
     function getMilestoneBonus(dist) {
-      if (dist <= 200) return 150;
-      if (dist <= 400) return 250;
-      if (dist <= 600) return 350;
-      if (dist <= 800) return 450;
-      return 500;
+      if (dist <= 200) return 60;
+      if (dist <= 400) return 100;
+      if (dist <= 600) return 150;
+      if (dist <= 800) return 200;
+      return 250;
     }
 
     // Enforce >= 7.5m (~345px) horizontal separation between props, radars, and major landmarks
@@ -925,11 +936,14 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
       }
 
-      // 5. Distance-scaled Coin arcs (5 -> 25 -> 100) clamped above road/bridge
+      // 5. Rebalanced Distance-scaled Coin arcs (early 5-10, mid 15-25) clamped above road/bridge
       while (nextCoinClusterX < targetX) {
-        var count = 5 + Math.floor(Math.random() * 4);
-        var spacing = 2.6;
-        var tier = nextCoinClusterX > 700 ? 100 : nextCoinClusterX > 260 ? 25 : 5;
+        var count = 4 + Math.floor(Math.random() * 3);
+        var spacing = 2.7;
+        var tier =
+          nextCoinClusterX > 650 ? 25 :
+          nextCoinClusterX > 380 ? 15 :
+          nextCoinClusterX > 180 ? 10 : 5;
         var baseX = nextCoinClusterX;
         for (var i = 0; i < count; i++) {
           var cx = baseX + i * spacing;
@@ -938,14 +952,15 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           var cy = Math.max(groundY + 0.72, groundY + 0.65 + arc);
           pickups.push({ kind: 'COIN', x: cx, y: cy, value: tier, taken: false });
         }
-        nextCoinClusterX += 34 + Math.random() * 22;
+        nextCoinClusterX += 38 + Math.random() * 24;
       }
 
-      // 6. Fuel canisters every 128-152m (comfortable reach on car_moped)
+      // 6. Progressive Fuel canister spacing (~130m early -> ~165m mid -> ~195m late)
       while (nextFuelX < targetX) {
         var fx = nextFuelX;
         pickups.push({ kind: 'FUEL', x: fx, y: terrainHeight(fx) + 0.8, value: 0, taken: false });
-        nextFuelX += 128 + Math.random() * 24;
+        var fuelStep = fx < 300 ? 128 + Math.random() * 14 : fx < 650 ? 158 + Math.random() * 18 : 186 + Math.random() * 20;
+        nextFuelX += fuelStep;
       }
 
       // 7. Armudu Tea Nitro every 220-280m
@@ -983,6 +998,11 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     }
 
     var pbFlagCrossed = false;
+    var roadCoins = 0;
+    var stuntMilestoneCoins = 0;
+    var radarCoins = 0;
+    var lastStuntAwardTime = -10;
+    var shownFirstNitroHint = false;
 
     function resetRun() {
       isGameOver = false;
@@ -990,6 +1010,10 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       fuel = 100;
       fuelEmptyTimer = 0;
       runCoins = 0;
+      roadCoins = 0;
+      stuntMilestoneCoins = 0;
+      radarCoins = 0;
+      lastStuntAwardTime = -10;
       maxDistance = 0;
       frozenDistance = 0;
       turboRemaining = 0;
@@ -1038,7 +1062,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       popups = [];
       nextBridgeX = 205;
       nextCoinClusterX = 26;
-      nextFuelX = 124;
+      nextFuelX = 132;
       nextTurboX = 230;
       nextPropX = 18;
       nextLandmarkX = 75;
@@ -1081,6 +1105,11 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           distance: frozenDistance,
           maxDistance: maxDistance,
           runCoins: runCoins,
+          coinBreakdown: {
+            road: roadCoins,
+            stuntsAndMilestones: stuntMilestoneCoins,
+            radar: radarCoins,
+          },
           snapshotUri: snapshotUri || undefined,
         },
       });
@@ -1353,9 +1382,11 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         }
         fuel = Math.max(0, fuel - drain * dt);
         if (fuel <= 0) {
-          if (Math.abs(car.vx) < 0.75) {
+          if (Math.abs(car.vx) < 1.1) {
             fuelEmptyTimer += dt;
-            if (fuelEmptyTimer >= FUEL_EMPTY_GRACE_SEC) triggerGameOver('OUT_OF_FUEL');
+            if (fuelEmptyTimer >= 2.2) triggerGameOver('OUT_OF_FUEL');
+          } else {
+            fuelEmptyTimer = Math.max(0, fuelEmptyTimer - dt * 0.4);
           }
         } else {
           fuelEmptyTimer = 0;
@@ -1437,34 +1468,33 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         if (car.vy < 0) car.vy = -car.vy * 0.15;
       }
 
-      // Smooth analog RPM needle response
+      // Smooth analog gauge response
       var spdNorm = Math.min(1.0, Math.abs(car.vx) / Math.max(10, P.maxForwardSpeed));
       var targetRpm = isGameOver ? 0 : Math.min(1.0, 0.12 + spdNorm * 0.56 + (throttleOn && fuel > 0 ? 0.28 : 0) + (turboRemaining > 0 ? 0.18 : 0));
       gaugeRpm += (targetRpm - gaugeRpm) * Math.min(1, 9 * dt);
 
-      // Live Air-Time Bonus Tiers (HAVADA +10 / +25 / +50) + Backflip / Frontflip + Wheelie
+      // Rebalanced Stunts (+25/+50, Flip +100) with 2.5s cooldown so players cannot farm thousands in one stretch
       if (!isGameOver) {
+        var stuntReady = simTime - lastStuntAwardTime >= 2.5;
         if (airborne) {
           airTime += dt;
           airAngleAccum += car.omega * dt;
 
-          if (airTime >= 0.6 && airTierAwarded < 1) {
+          if (airTime >= 0.85 && airTierAwarded < 1 && stuntReady) {
             airTierAwarded = 1;
-            runCoins += 10;
-            AudioEngine.playCoin();
-            addPopup(car.x, car.y + 1.85, 'HAVADA +10', '#7DD3FC', 1.0, true);
-            postToRN({ type: 'STUNT', payload: { stunt: 'HAVA', bonus: 10, label: 'HAVADA +10', runCoins: runCoins } });
-          } else if (airTime >= 1.2 && airTierAwarded < 2) {
-            airTierAwarded = 2;
+            lastStuntAwardTime = simTime;
             runCoins += 25;
+            stuntMilestoneCoins += 25;
             AudioEngine.playCoin();
-            addPopup(car.x, car.y + 2.0, 'HAVADA +25', '#38BDF8', 1.08, true);
+            addPopup(car.x, car.y + 1.9, 'HAVADA +25', '#7DD3FC', 1.04, true);
             postToRN({ type: 'STUNT', payload: { stunt: 'HAVA', bonus: 25, label: 'HAVADA +25', runCoins: runCoins } });
-          } else if (airTime >= 1.8 && airTierAwarded < 3) {
-            airTierAwarded = 3;
+          } else if (airTime >= 1.65 && airTierAwarded < 2) {
+            airTierAwarded = 2;
+            lastStuntAwardTime = simTime;
             runCoins += 50;
+            stuntMilestoneCoins += 50;
             AudioEngine.playFlip();
-            addPopup(car.x, car.y + 2.15, 'HAVADA +50', '#FACC15', 1.15, true);
+            addPopup(car.x, car.y + 2.1, 'HAVADA +50', '#38BDF8', 1.12, true);
             postToRN({ type: 'STUNT', payload: { stunt: 'HAVA', bonus: 50, label: 'HAVADA +50', runCoins: runCoins } });
           }
         } else {
@@ -1472,11 +1502,13 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             var fullFlips = Math.floor(Math.abs(airAngleAccum) / (Math.PI * 1.72));
             if (fullFlips >= 1) {
               var isBackflip = airAngleAccum > 0;
-              var flipBonus = 1000 * fullFlips;
+              var flipBonus = 100 * fullFlips;
               var flipLabel = (isBackflip ? 'GERİ SALTO! +' : 'ÖN SALTO! +') + flipBonus;
               runCoins += flipBonus;
+              stuntMilestoneCoins += flipBonus;
+              lastStuntAwardTime = simTime;
               AudioEngine.playFlip();
-              addPopup(car.x, car.y + 2.3, flipLabel, '#FFD86B', 1.22, true);
+              addPopup(car.x, car.y + 2.3, flipLabel, '#FFD86B', 1.2, true);
               postToRN({ type: 'STUNT', payload: { stunt: 'SALTO', bonus: flipBonus, label: flipLabel, runCoins: runCoins } });
             }
           }
@@ -1487,20 +1519,22 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
         if (rearWheel.grounded && !frontWheel.grounded && car.vx > 2.0) {
           wheelieTime += dt;
-          if (wheelieTime >= 1.0) {
+          if (wheelieTime >= 1.1 && simTime - lastStuntAwardTime >= 2.5) {
             var wMul = PASSIVE.wheelieCoinMultiplier || 1;
-            var wBonus = 250 * wMul;
+            var wBonus = 25 * wMul;
             runCoins += wBonus;
+            stuntMilestoneCoins += wBonus;
+            lastStuntAwardTime = simTime;
             wheelieTime = 0;
             AudioEngine.playFlip();
-            addPopup(car.x, car.y + 2.0, (wMul > 1 ? '2× TƏKƏR! +' : 'TƏKƏR! +') + wBonus, '#FDBA74', 1.14, true);
+            addPopup(car.x, car.y + 2.0, (wMul > 1 ? '2× TƏKƏR! +' : 'TƏKƏR! +') + wBonus, '#FDBA74', 1.1, true);
             postToRN({ type: 'STUNT', payload: { stunt: 'TEKER', bonus: wBonus, label: 'TƏKƏR!', runCoins: runCoins } });
           }
         } else {
           wheelieTime = 0;
         }
 
-        // Interactive Speed Radar Flash Bonus (>= 60 km/h -> 120ms flash + shutter chime + 100 coins!)
+        // Interactive Speed Radar Flash Bonus (>= 60 km/h -> 120ms flash + shutter chime + 60 coins!)
         var speedKmh = Math.round(Math.abs(car.vx) * 3.6);
         for (var r = 0; r < radars.length; r++) {
           var rad = radars[r];
@@ -1508,43 +1542,46 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             rad.triggered = true;
             if (speedKmh >= 60) {
               radarFlashAlpha = 0.92;
-              runCoins += 100;
+              runCoins += 60;
+              radarCoins += 60;
               AudioEngine.playRadar();
-              addPopup(rad.x, car.y + 2.3, '⚡ RADAR FLAŞI! ' + speedKmh + ' km/saat · +100', '#FEF08A', 1.12, true);
+              addPopup(rad.x, car.y + 2.3, '⚡ RADAR FLAŞI! ' + speedKmh + ' km/saat · +60', '#FEF08A', 1.1, true);
               postToRN({
                 type: 'RADAR',
-                payload: { speedKmh: speedKmh, bonus: 100, runCoins: runCoins },
+                payload: { speedKmh: speedKmh, bonus: 60, runCoins: runCoins },
               });
             }
           }
         }
 
-        // Golden Personal Best Flag crossing (activeConfig.bestDistance > 30 -> confetti + chime + 150 coins!)
+        // Golden Personal Best Flag crossing (activeConfig.bestDistance > 30 -> confetti + chime + 75 coins!)
         if (!pbFlagCrossed && activeConfig.bestDistance > 30) {
           var pbX = activeConfig.bestDistance + 2;
           if (car.x >= pbX) {
             pbFlagCrossed = true;
-            runCoins += 150;
+            runCoins += 75;
+            stuntMilestoneCoins += 75;
             AudioEngine.playMilestone();
             burstConfetti(pbX, terrainHeight(pbX) + 1.5);
-            addPopup(pbX, car.y + 2.5, '★ REKORDUN KEÇİLDİ! +150', '#FDE047', 1.22, true);
+            addPopup(pbX, car.y + 2.5, '★ REKORDUN KEÇİLDİ! +75', '#FDE047', 1.18, true);
             postToRN({
               type: 'MILESTONE',
-              payload: { distance: activeConfig.bestDistance, bonus: 150, runCoins: runCoins },
+              payload: { distance: activeConfig.bestDistance, bonus: 75, runCoins: runCoins },
             });
           }
         }
 
-        // Distance Level Milestones (200m, 400m, 600m, 800m, then every 400m)
+        // Distance Level Milestones (200m: +60, 400m: +100, 600m: +150, 800m: +200, 1200m+: +250)
         for (var m = 0; m < milestones.length; m++) {
           var ms = milestones[m];
           if (!ms.crossed && car.x >= ms.x) {
             ms.crossed = true;
             var msBonus = getMilestoneBonus(ms.dist);
             runCoins += msBonus;
+            stuntMilestoneCoins += msBonus;
             AudioEngine.playMilestone();
             burstConfetti(ms.x, terrainHeight(ms.x) + 1.4);
-            addPopup(ms.x, car.y + 2.4, '🏁 ' + ms.dist + 'm MƏRHƏLƏ! +' + msBonus, '#4ADE80', 1.22, true);
+            addPopup(ms.x, car.y + 2.4, '🏁 ' + ms.dist + 'm MƏRHƏLƏ! +' + msBonus, '#4ADE80', 1.18, true);
             postToRN({
               type: 'MILESTONE',
               payload: { distance: ms.dist, bonus: msBonus, runCoins: runCoins },
@@ -1589,6 +1626,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           if (pk.kind === 'COIN') {
             var amt = Math.round(pk.value * coinValMul);
             runCoins += amt;
+            roadCoins += amt;
             AudioEngine.playCoin();
             // Subtle golden sparkle particles at pickup position (rolling combo displays beside HUD!)
             var spCount = lowFpsMode ? 3 : 6;
@@ -1617,7 +1655,16 @@ export function buildGameHtml(config: RunSimulationConfig): string {
             AudioEngine.playTurbo();
             if (activeConfig.manualNitro) {
               nitroCharge = Math.min(100, nitroCharge + 45);
-              if (!nitroActive) {
+              if (!shownFirstNitroHint && nitroCharge >= 45) {
+                shownFirstNitroHint = true;
+                popups.push({
+                  x: pk.x, y: pk.y + 1.0,
+                  text: 'ÇAY NİTRO HAZIR! Yoxuşda basılı saxla 🔥',
+                  color: '#FDE047', scale: 1.05,
+                  slot: 0, isBanner: true,
+                  life: 2.5, maxLife: 2.5,
+                });
+              } else if (!nitroActive) {
                 addPopup(pk.x, pk.y + 1.0, '+45% ÇAY NİTRO', '#FDBA74', 1.12, true);
               }
               postToRN({ type: 'PICKUP', payload: { kind: 'TURBO', duration: 0, nitroCharge: Math.round(nitroCharge), runCoins: runCoins, fuel: Math.round(fuel) } });
@@ -2732,20 +2779,28 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.arc(cx, cy, r - 8, startA, needleA);
           ctx.stroke();
 
-          // Redline zone on RPM dial (7-9k)
+          // High-speed zone on KM/SAAT dial (110-140 km/h) + subtle 60 km/h radar tick
           if (isRpmDial) {
             ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
             ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.arc(cx, cy, r - 8, startA + (endA - startA) * 0.78, endA);
             ctx.stroke();
+
+            var radarA = startA + (endA - startA) * (60 / 140);
+            ctx.strokeStyle = '#FACC15';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(radarA) * (r - 15), cy + Math.sin(radarA) * (r - 15));
+            ctx.lineTo(cx + Math.cos(radarA) * (r - 4), cy + Math.sin(radarA) * (r - 4));
+            ctx.stroke();
           }
         }
 
-        // Crisp high-DPI graduation ticks
+        // Crisp high-DPI graduation ticks (0..140 km/h in 20 km/h steps)
         ctx.strokeStyle = th.tick;
-        for (var t = 0; t <= 8; t++) {
-          var ta = startA + (endA - startA) * (t / 8);
+        for (var t = 0; t <= 7; t++) {
+          var ta = startA + (endA - startA) * (t / 7);
           var inner = t % 2 === 0 ? r - 15 : r - 12;
           ctx.lineWidth = t % 2 === 0 ? 1.6 : 1.0;
           ctx.beginPath();
@@ -2754,19 +2809,41 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.stroke();
         }
 
-        // Digital km/h or charge readout inset
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-        ctx.beginPath();
-        ctx.roundRect(cx - 17, cy + 9, 34, 13, 3);
-        ctx.fill();
-        ctx.fillStyle = style === 'hybrid_eco' ? '#67E8F9' : '#FFFFFF';
-        ctx.font = '900 9px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(isRpmDial ? String(speedKmh) : Math.round(clamped * 100) + '%', cx, cy + 18.5);
+        // Digital km/h (with crisp G1-G5 gear badge) or nitro charge readout inset
+        if (isRpmDial) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+          ctx.beginPath();
+          ctx.roundRect(cx - 21, cy + 8, 26, 13, 3);
+          ctx.fill();
+          ctx.fillStyle = style === 'hybrid_eco' ? '#67E8F9' : '#FFFFFF';
+          ctx.font = '900 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(String(speedKmh), cx - 8, cy + 17.5);
+
+          // Crisp G1-G5 Gear Badge
+          var curGear = AudioEngine.getGear ? AudioEngine.getGear() : 1;
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.88)';
+          ctx.beginPath();
+          ctx.roundRect(cx + 7, cy + 8, 15, 13, 3);
+          ctx.fill();
+          ctx.fillStyle = '#0F172A';
+          ctx.font = '900 8px sans-serif';
+          ctx.fillText('G' + curGear, cx + 14.5, cy + 17.2);
+        } else {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+          ctx.beginPath();
+          ctx.roundRect(cx - 17, cy + 9, 34, 13, 3);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '900 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(Math.round(clamped * 100) + '%', cx, cy + 18.5);
+        }
 
         // Label above center
         ctx.fillStyle = th.label;
-        ctx.font = '900 7.5px sans-serif';
+        ctx.font = '900 7px sans-serif';
+        ctx.textAlign = 'center';
         ctx.fillText(label, cx, cy - 11);
 
         // Needle
@@ -2786,7 +2863,8 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         ctx.restore();
       }
 
-      drawDial(rpmCx, gaugeRpm, style === 'hybrid_eco' ? 'ECO / PWR' : 'RPM', true);
+      var speedDialFrac = Math.max(0, Math.min(1, speedKmh / 140));
+      drawDial(rpmCx, speedDialFrac, 'KM/SAAT', true);
       var nitroFrac = Math.max(0, Math.min(1, nitroCharge / 100));
       drawDial(nitroCx, nitroFrac, 'ÇAY NİTRO', false);
     }

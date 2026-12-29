@@ -216,11 +216,18 @@ export interface HudTelemetry {
   fps: number;
 }
 
+export interface CoinBreakdown {
+  road: number;
+  stuntsAndMilestones: number;
+  radar: number;
+}
+
 export interface GameOverPayload {
   reason: GameOverReason;
   distance: number;
   maxDistance: number;
   runCoins: number;
+  coinBreakdown?: CoinBreakdown;
   snapshotUri?: string;
 }
 
@@ -331,6 +338,7 @@ export interface GameUiState {
   speed: number;
   fuel: number;
   runCoins: number;
+  coinBreakdown?: CoinBreakdown;
   totalCoins: number;
   isAirborne: boolean;
   turboRemaining: number;

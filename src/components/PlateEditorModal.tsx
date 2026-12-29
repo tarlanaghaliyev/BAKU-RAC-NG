@@ -158,6 +158,8 @@ export const PlateEditorModal: React.FC<PlateEditorModalProps> = ({
                 onChangeText={(t) => setPrefix(t.replace(/\D/g, '').slice(0, 2))}
                 keyboardType="number-pad"
                 maxLength={2}
+                disableFullscreenUI={true}
+                selectTextOnFocus={true}
                 placeholder="99"
                 placeholderTextColor="#64748B"
                 style={styles.inputField}
@@ -173,6 +175,8 @@ export const PlateEditorModal: React.FC<PlateEditorModalProps> = ({
                 }
                 autoCapitalize="characters"
                 maxLength={2}
+                disableFullscreenUI={true}
+                selectTextOnFocus={true}
                 placeholder="YX"
                 placeholderTextColor="#64748B"
                 style={styles.inputField}
@@ -186,6 +190,8 @@ export const PlateEditorModal: React.FC<PlateEditorModalProps> = ({
                 onChangeText={(t) => setDigits(t.replace(/\D/g, '').slice(0, 3))}
                 keyboardType="number-pad"
                 maxLength={3}
+                disableFullscreenUI={true}
+                selectTextOnFocus={true}
                 placeholder="007"
                 placeholderTextColor="#64748B"
                 style={styles.inputField}

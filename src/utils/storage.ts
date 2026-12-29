@@ -121,7 +121,7 @@ export function createDailyTasksForDate(dateKey: string): DailyTasksState {
     {
       id: 'daily_radar_2',
       kind: 'radars',
-      title: '2 radar keç',
+      title: 'Radardan 60+ km/saat ilə keç',
       target: 2,
       progress: 0,
       rewardCoins: 300,

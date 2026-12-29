@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AzLicensePlateBadge } from '../components/AzLicensePlateBadge';
+import { VehicleCompositePreview } from '../components/VehicleCompositePreview';
 import { UI_ASSETS } from '../data/assets';
 import { getMapById } from '../data/maps';
 import { getVehicleById } from '../data/vehicles';
@@ -195,20 +196,43 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
         {/* BOTTOM ROW: Compact Active Setup Chip (bottom-left) + Arcade Buttons (right) */}
         <View style={styles.mainRow}>
           <View style={styles.setupGlassCard}>
-            <View style={styles.setupTopLine}>
-              <Text style={styles.setupVehicleName}>{activeVehicle.name}</Text>
-              <AzLicensePlateBadge plate={profile.selectedPlate} compact />
-            </View>
-            <View style={styles.setupBottomLine}>
-              <Text style={styles.setupMapText}>{activeMap.name}</Text>
-              <View style={styles.recordRow}>
-                <Image
-                  source={UI_ASSETS.recordMedal}
-                  fadeDuration={0}
-                  resizeMode="contain"
-                  style={styles.medalIcon}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View
+                style={{
+                  width: 78,
+                  height: 46,
+                  borderRadius: 10,
+                  backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                  borderColor: 'rgba(242, 204, 96, 0.35)',
+                  borderWidth: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                }}
+              >
+                <VehicleCompositePreview
+                  vehicleId={activeVehicle.id}
+                  width={70}
+                  showDriver={false}
                 />
-                <Text style={styles.setupRecordText}>{mapBest} m</Text>
+              </View>
+              <View style={{ gap: 4 }}>
+                <View style={styles.setupTopLine}>
+                  <Text style={styles.setupVehicleName}>{activeVehicle.name}</Text>
+                  <AzLicensePlateBadge plate={profile.selectedPlate} compact />
+                </View>
+                <View style={styles.setupBottomLine}>
+                  <Text style={styles.setupMapText}>{activeMap.name}</Text>
+                  <View style={styles.recordRow}>
+                    <Image
+                      source={UI_ASSETS.recordMedal}
+                      fadeDuration={0}
+                      resizeMode="contain"
+                      style={styles.medalIcon}
+                    />
+                    <Text style={styles.setupRecordText}>{mapBest} m</Text>
+                  </View>
+                </View>
               </View>
             </View>
           </View>

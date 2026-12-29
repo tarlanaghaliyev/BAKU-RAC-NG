@@ -440,13 +440,39 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </Text>
                 </View>
                 <View style={styles.statDivider} />
+                <Text
+                  style={{
+                    color: '#94A3B8',
+                    fontSize: 9.5,
+                    fontWeight: '900',
+                    letterSpacing: 0.7,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  QƏPİK BÖLGÜSÜ
+                </Text>
                 <View style={styles.statRow}>
-                  <Text style={styles.statRowLabel}>Qazanılan qəpik</Text>
-                  <Text style={styles.statRowGold}>+{uiState.runCoins}</Text>
+                  <Text style={styles.statRowLabel}>Yol qəpikləri</Text>
+                  <Text style={styles.statRowValue}>
+                    +{uiState.coinBreakdown?.road ?? uiState.runCoins}
+                  </Text>
                 </View>
                 <View style={styles.statRow}>
-                  <Text style={styles.statRowLabel}>Ümumi qəpik</Text>
-                  <Text style={styles.statRowGold}>{uiState.totalCoins}</Text>
+                  <Text style={styles.statRowLabel}>Mərhələ & Fəndlər</Text>
+                  <Text style={styles.statRowValue}>
+                    +{uiState.coinBreakdown?.stuntsAndMilestones ?? 0}
+                  </Text>
+                </View>
+                <View style={styles.statRow}>
+                  <Text style={styles.statRowLabel}>Radar bonusu</Text>
+                  <Text style={styles.statRowValue}>
+                    +{uiState.coinBreakdown?.radar ?? 0}
+                  </Text>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statRow}>
+                  <Text style={styles.statRowLabel}>Cəmi</Text>
+                  <Text style={styles.statRowGold}>+{uiState.runCoins}</Text>
                 </View>
               </View>
             </View>
@@ -478,15 +504,18 @@ export const GameHud: React.FC<GameHudProps> = ({
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Yenidən başla"
+                accessibilityLabel="Yenidən"
                 onPress={onRestart}
                 style={({ pressed }) => [
                   styles.modalResetButton,
                   !isCrash && styles.modalResetButtonFuel,
+                  { flex: 1.45, paddingVertical: 12 },
                   pressed && styles.modalResetButtonPressed,
                 ]}
               >
-                <Text style={styles.modalResetButtonText}>Yenidən başla</Text>
+                <Text style={[styles.modalResetButtonText, { fontSize: 15 }]}>
+                  ↻ Yenidən
+                </Text>
               </Pressable>
             </View>
           </View>

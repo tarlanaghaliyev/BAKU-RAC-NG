@@ -62,17 +62,27 @@ export const UPGRADE_META: UpgradeMetadata[] = [
   },
 ];
 
+const PROGRESSIVE_UPGRADE_COSTS = [
+  200, 420, 750, 1200, 1800, 2600, 3600, 4900, 6500,
+] as const;
+
 export function getUpgradeCost(key: UpgradeKey, currentLevel: number): number {
   if (currentLevel >= MAX_UPGRADE_LEVEL) return 0;
   const meta = UPGRADE_META.find((u) => u.key === key);
-  if (!meta) return 200;
-  const stepIndex = Math.max(0, currentLevel - 1);
-  return (
-    Math.round(
-      (meta.basePrice + stepIndex * meta.stepPrice + stepIndex * stepIndex * 18) /
-        10
-    ) * 10
+  const stepIndex = Math.max(
+    0,
+    Math.min(PROGRESSIVE_UPGRADE_COSTS.length - 1, currentLevel - 1)
   );
+  const baseStepCost = PROGRESSIVE_UPGRADE_COSTS[stepIndex];
+  const categoryMul =
+    meta?.key === 'engine'
+      ? 1.05
+      : meta?.key === 'fuel'
+      ? 0.92
+      : meta?.key === 'tires'
+      ? 0.96
+      : 1.0;
+  return Math.round((baseStepCost * categoryMul) / 10) * 10;
 }
 
 /**
@@ -889,7 +899,7 @@ export function computeUpgradedVehicleStats(
 
   const fuelCapacityMul = 1 + fl * 0.08;
   const passiveFuelBurn = def.passiveBonus.fuelBurnMultiplier ?? 1;
-  const fuelBalanceMul = 0.6;
+  const fuelBalanceMul = 0.76;
 
   return {
     ...base,

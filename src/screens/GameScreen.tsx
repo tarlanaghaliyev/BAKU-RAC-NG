@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -567,8 +567,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
 
       if (parsed.type === 'GAME_OVER') {
-        const { reason, distance, maxDistance, runCoins, snapshotUri } =
-          parsed.payload;
+        const {
+          reason,
+          distance,
+          maxDistance,
+          runCoins,
+          coinBreakdown,
+          snapshotUri,
+        } = parsed.payload;
         const bestRunDist = Math.max(distance, maxDistance);
         latestRunMetricsRef.current = { distance: bestRunDist, runCoins };
         setNitroPressed(false);
@@ -601,6 +607,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           distance: prev.isGameOver ? prev.distance : distance,
           bestDistance: mapBest,
           runCoins,
+          coinBreakdown: coinBreakdown ?? prev.coinBreakdown,
           totalCoins: nextProfile.totalCoins,
           speed: 0,
           fuel: reason === 'OUT_OF_FUEL' ? 0 : prev.fuel,
@@ -781,7 +788,42 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const bottomInset = Math.max(insets.bottom, 8);
   const nitroPercent = Math.max(0, Math.min(100, Math.round(uiState.nitroCharge)));
   const nitroHasCharge = nitroPercent > 0;
+  const nitroReadyToPulse = nitroPercent >= 45 && !uiState.isGameOver && !isPaused;
   const nitroFiring = (nitroPressed && nitroHasCharge) || uiState.nitroActive;
+
+  const nitroPulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!nitroReadyToPulse) {
+      nitroPulse.stopAnimation();
+      nitroPulse.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(nitroPulse, {
+          toValue: 1,
+          duration: 680,
+          useNativeDriver: true,
+        }),
+        Animated.timing(nitroPulse, {
+          toValue: 0,
+          duration: 680,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [nitroReadyToPulse, nitroPulse]);
+
+  const nitroRingScale = nitroPulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1.0, 1.18],
+  });
+  const nitroRingOpacity = nitroPulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.72, 0.12],
+  });
 
   return (
     <View style={[styles.container, WEB_NO_SELECT_STYLE as object]}>
@@ -870,49 +912,66 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           {/* Bottom-Right Controls: Optional Manual Çay Nitro + Gas Pedal */}
           <View pointerEvents="box-none" style={styles.rightControlsGroup}>
             {profile.settings.manualNitro ? (
-              <View
-                accessible
-                accessibilityRole="button"
-                accessibilityLabel="Çay Nitro"
-                {...webContextMenuGuard}
-                onStartShouldSetResponder={() => true}
-                onMoveShouldSetResponder={() => true}
-                onResponderTerminationRequest={() => false}
-                onResponderGrant={() => setNitroPedal(true)}
-                onResponderRelease={() => setNitroPedal(false)}
-                onResponderTerminate={() => setNitroPedal(false)}
-                style={[
-                  styles.nitroBtnOuter,
-                  !nitroHasCharge && styles.nitroBtnEmpty,
-                  nitroHasCharge && styles.nitroBtnReady,
-                  nitroFiring && styles.nitroBtnFiring,
-                  WEB_NO_SELECT_STYLE as object,
-                ]}
-              >
-                <View pointerEvents="none" style={styles.nitroFillClip}>
-                  <View
-                    style={[
-                      styles.nitroLiquidFill,
-                      {
-                        height: `${nitroPercent}%`,
-                        backgroundColor: nitroFiring
-                          ? 'rgba(251, 146, 60, 0.72)'
-                          : 'rgba(245, 158, 11, 0.44)',
-                      },
-                    ]}
+              <View pointerEvents="box-none" style={{ alignItems: 'center', justifyContent: 'center' }}>
+                {nitroReadyToPulse ? (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      width: 68,
+                      height: 68,
+                      borderRadius: 34,
+                      borderWidth: 2.5,
+                      borderColor: '#FDE047',
+                      opacity: nitroRingOpacity,
+                      transform: [{ scale: nitroRingScale }],
+                    }}
                   />
-                </View>
-                <Image
-                  source={UI_ASSETS.pickupArmudu}
-                  pointerEvents="none"
-                  fadeDuration={0}
-                  resizeMode="contain"
-                  style={styles.nitroIcon}
-                />
-                <View pointerEvents="none" style={styles.nitroBadge}>
-                  <Text style={styles.nitroBadgeText}>
-                    {nitroHasCharge ? `${nitroPercent}%` : 'ÇAY'}
-                  </Text>
+                ) : null}
+                <View
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel="Çay Nitro"
+                  {...webContextMenuGuard}
+                  onStartShouldSetResponder={() => true}
+                  onMoveShouldSetResponder={() => true}
+                  onResponderTerminationRequest={() => false}
+                  onResponderGrant={() => setNitroPedal(true)}
+                  onResponderRelease={() => setNitroPedal(false)}
+                  onResponderTerminate={() => setNitroPedal(false)}
+                  style={[
+                    styles.nitroBtnOuter,
+                    !nitroHasCharge && styles.nitroBtnEmpty,
+                    nitroHasCharge && styles.nitroBtnReady,
+                    nitroFiring && styles.nitroBtnFiring,
+                    WEB_NO_SELECT_STYLE as object,
+                  ]}
+                >
+                  <View pointerEvents="none" style={styles.nitroFillClip}>
+                    <View
+                      style={[
+                        styles.nitroLiquidFill,
+                        {
+                          height: `${nitroPercent}%`,
+                          backgroundColor: nitroFiring
+                            ? 'rgba(251, 146, 60, 0.72)'
+                            : 'rgba(245, 158, 11, 0.44)',
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Image
+                    source={UI_ASSETS.pickupArmudu}
+                    pointerEvents="none"
+                    fadeDuration={0}
+                    resizeMode="contain"
+                    style={styles.nitroIcon}
+                  />
+                  <View pointerEvents="none" style={styles.nitroBadge}>
+                    <Text style={styles.nitroBadgeText}>
+                      {nitroHasCharge ? `${nitroPercent}%` : 'ÇAY'}
+                    </Text>
+                  </View>
                 </View>
               </View>
             ) : null}
