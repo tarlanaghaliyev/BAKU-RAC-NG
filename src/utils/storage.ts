@@ -149,6 +149,8 @@ export function createDefaultProfile(): SavedProfile {
 
   return {
     totalCoins: 0,
+    blackGold: 10,
+    unlockedVipPlates: [],
     selectedVehicleId: 'car_07',
     selectedMapId: 'map_bulvar',
     selectedPlate: '10-YX-007',
@@ -315,8 +317,20 @@ function sanitizeProfile(raw: RawSavedProfile): SavedProfile {
       ? Math.max(0, Math.min(7, Math.floor(raw.dailyStreak)))
       : 0;
 
+  const blackGold =
+    typeof raw.blackGold === 'number' && Number.isFinite(raw.blackGold)
+      ? Math.max(0, Math.floor(raw.blackGold))
+      : 10;
+  const unlockedVipPlates = Array.isArray(raw.unlockedVipPlates)
+    ? raw.unlockedVipPlates
+        .filter((p): p is string => typeof p === 'string')
+        .map((p) => p.toUpperCase())
+    : [];
+
   return {
     totalCoins: sanitizeDist(raw.totalCoins),
+    blackGold,
+    unlockedVipPlates,
     selectedVehicleId,
     selectedMapId,
     selectedPlate,

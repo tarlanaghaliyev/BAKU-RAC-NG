@@ -11,6 +11,7 @@ import {
 import { UI_ASSETS } from '../data/assets';
 import type { GameUiState } from '../types/game';
 import { AzLicensePlateBadge } from './AzLicensePlateBadge';
+import { BlackGoldIcon } from './BlackGoldIcon';
 
 interface GameHudProps {
   uiState: GameUiState;
@@ -22,6 +23,7 @@ interface GameHudProps {
   onSetPaused: (paused: boolean) => void;
   onCameraShutter: () => void;
   onToggleFullscreen?: () => void;
+  onRevive: () => void;
   onRestart: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
@@ -32,9 +34,9 @@ interface GameHudProps {
 
 /**
  * Clean Premium Azerbaijani HUD overlay, Pause modal & Game Over modal.
- * - Top-left: Fuel gauge (pulsing crimson < 25%) + Coin counter + rolling Coin Combo badge (+25/+50/+100), with weather pills below
- * - Top-center: Distance (m), Record, + active ÇAY TURBO pill
- * - Top-right: Minimalist Fullscreen (⛶ on Web), Camera (📷), and Pause (⏸) buttons (Qaraj, FPS, Ayarlar, Səs live inside Pause modal)
+ * - Top-left: Fuel gauge + Coin counter + Qara Qızıl counter + rolling Coin Combo badge, with weather pills below
+ * - Top-center: Distance (m), Record, TEST SÜRÜŞÜ pill (when test driving), + active ÇAY TURBO pill
+ * - Top-right: Minimalist Fullscreen (⛶ on Web), Camera (📷), and Pause (⏸) buttons
  */
 export const GameHud: React.FC<GameHudProps> = ({
   uiState,
@@ -46,6 +48,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSetPaused,
   onCameraShutter,
   onToggleFullscreen,
+  onRevive,
   onRestart,
   onOpenGarage,
   onOpenSettings,
@@ -119,7 +122,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           },
         ]}
       >
-        {/* TOP-LEFT: Fuel Gauge + Coin Counter + Rolling Coin Combo, with Weather Pills below */}
+        {/* TOP-LEFT: Fuel Gauge + Coin Counter + Qara Qızıl + Rolling Coin Combo */}
         <View pointerEvents="box-none" style={styles.leftZoneCol}>
           <View pointerEvents="box-none" style={styles.leftZone}>
             <Animated.View
@@ -156,6 +159,22 @@ export const GameHud: React.FC<GameHudProps> = ({
                 style={styles.coinIconImage}
               />
               <Text style={styles.coinValueText}>{uiState.runCoins}</Text>
+            </View>
+
+            <View
+              accessibilityLabel="Qara Qızıl"
+              style={[
+                styles.coinBadge,
+                {
+                  backgroundColor: 'rgba(14, 17, 23, 0.88)',
+                  borderColor: 'rgba(245, 158, 11, 0.65)',
+                },
+              ]}
+            >
+              <BlackGoldIcon size={15} />
+              <Text style={[styles.coinValueText, { color: '#FEF08A' }]}>
+                {uiState.totalBlackGold + uiState.runBlackGold}
+              </Text>
             </View>
 
             {coinCombo > 0 && !uiState.isGameOver ? (
@@ -202,7 +221,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           ) : null}
         </View>
 
-        {/* TOP-CENTER: Distance (m), Record + Active ÇAY TURBO Pill */}
+        {/* TOP-CENTER: Distance (m), Record + TEST SÜRÜŞÜ / Active ÇAY TURBO Pill */}
         <View pointerEvents="none" style={styles.centerZone}>
           <View style={styles.distanceCard}>
             <Text style={styles.distanceValueText}>{uiState.distance} m</Text>
@@ -218,13 +237,39 @@ export const GameHud: React.FC<GameHudProps> = ({
             </Text>
           </View>
 
-          {uiState.turboRemaining > 0 && !uiState.isGameOver ? (
+          {(uiState.isTestDrive || uiState.turboRemaining > 0) && !uiState.isGameOver ? (
             <View style={styles.statusBadgesRow}>
-              <View style={styles.turboBadge}>
-                <Text style={styles.turboBadgeText}>
-                  ÇAY TURBO! {uiState.turboRemaining.toFixed(1)}s
-                </Text>
-              </View>
+              {uiState.isTestDrive ? (
+                <View
+                  style={{
+                    backgroundColor: 'rgba(14, 116, 144, 0.9)',
+                    borderColor: '#67E8F9',
+                    borderWidth: 1,
+                    borderRadius: 7,
+                    paddingHorizontal: 8,
+                    paddingVertical: 2.5,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: '#ECFEFF',
+                      fontSize: 10,
+                      fontWeight: '900',
+                      letterSpacing: 0.7,
+                    }}
+                  >
+                    TEST SÜRÜŞÜ
+                  </Text>
+                </View>
+              ) : null}
+
+              {uiState.turboRemaining > 0 ? (
+                <View style={styles.turboBadge}>
+                  <Text style={styles.turboBadgeText}>
+                    ÇAY TURBO! {uiState.turboRemaining.toFixed(1)}s
+                  </Text>
+                </View>
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -471,11 +516,59 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.statRow}>
-                  <Text style={styles.statRowLabel}>Cəmi</Text>
-                  <Text style={styles.statRowGold}>+{uiState.runCoins}</Text>
+                  <Text style={styles.statRowLabel}>
+                    {uiState.isTestDrive ? 'Təcrübə qəpiyi (50%)' : 'Cəmi'}
+                  </Text>
+                  <Text style={styles.statRowGold}>
+                    +{uiState.isTestDrive ? Math.round(uiState.runCoins * 0.5) : uiState.runCoins}
+                  </Text>
                 </View>
+                {uiState.runBlackGold > 0 ? (
+                  <View style={styles.statRow}>
+                    <Text style={styles.statRowLabel}>Qara Qızıl</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                      <BlackGoldIcon size={13} />
+                      <Text style={styles.statRowGold}>+{uiState.runBlackGold}</Text>
+                    </View>
+                  </View>
+                ) : null}
               </View>
             </View>
+
+            {uiState.canRevive && uiState.totalBlackGold >= 3 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Davam et 3 Qara Qızıl"
+                onPress={onRevive}
+                style={({ pressed }) => [
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    backgroundColor: '#111622',
+                    borderColor: '#F59E0B',
+                    borderWidth: 2,
+                    borderRadius: 11,
+                    paddingVertical: 10,
+                    paddingHorizontal: 14,
+                  },
+                  pressed && styles.modalResetButtonPressed,
+                ]}
+              >
+                <BlackGoldIcon size={18} />
+                <Text
+                  style={{
+                    color: '#FEF08A',
+                    fontSize: 14,
+                    fontWeight: '900',
+                    letterSpacing: 0.4,
+                  }}
+                >
+                  Davam et (3 Qara Qızıl)
+                </Text>
+              </Pressable>
+            ) : null}
 
             <View style={styles.modalActionsRow}>
               <Pressable

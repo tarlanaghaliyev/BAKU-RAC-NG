@@ -24,6 +24,7 @@ import type {
   LicensePlateId,
   MapId,
   SavedProfile,
+  TestDriveConfig,
   UpgradeKey,
   VehicleId,
 } from './src/types/game';
@@ -42,6 +43,7 @@ export default function App() {
   const [assetsReady, setAssetsReady] = useState(false);
   const [screen, setScreen] = useState<AppScreen>('menu');
   const [garageTab, setGarageTab] = useState<GarageTab>('upgrades');
+  const [testDrive, setTestDrive] = useState<TestDriveConfig | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dailyTasksOpen, setDailyTasksOpen] = useState(false);
   const [dailyBonusOpen, setDailyBonusOpen] = useState(false);
@@ -339,6 +341,7 @@ export default function App() {
     persistProfile({
       ...cur,
       totalCoins: cur.totalCoins + 1000,
+      blackGold: cur.blackGold + 5,
       dailyTasks: {
         ...cur.dailyTasks,
         chestClaimed: true,
@@ -347,15 +350,56 @@ export default function App() {
     fireSuccessHaptic();
   }, [fireSuccessHaptic, persistProfile]);
 
+  const handleSpendBlackGold = useCallback(
+    (amount: number): boolean => {
+      const cur = profileRef.current;
+      if (amount <= 0 || cur.blackGold < amount) return false;
+      persistProfile({
+        ...cur,
+        blackGold: cur.blackGold - amount,
+      });
+      fireSuccessHaptic();
+      return true;
+    },
+    [fireSuccessHaptic, persistProfile]
+  );
+
+  const handleUnlockVipPlate = useCallback(
+    (plate: LicensePlateId, cost: number) => {
+      const cur = profileRef.current;
+      const upper = plate.toUpperCase();
+      if (cur.unlockedVipPlates.includes(upper)) {
+        persistProfile({ ...cur, selectedPlate: upper });
+        fireSelectionHaptic();
+        return;
+      }
+      if (cur.blackGold < cost) return;
+      persistProfile({
+        ...cur,
+        blackGold: cur.blackGold - cost,
+        unlockedVipPlates: [...cur.unlockedVipPlates, upper],
+        selectedPlate: upper,
+      });
+      fireSuccessHaptic();
+    },
+    [fireSelectionHaptic, fireSuccessHaptic, persistProfile]
+  );
+
   const handleCommitRun = useCallback(
     (
       finalDistance: number,
-      finalRunCoins: number
+      finalRunCoins: number,
+      finalRunBlackGold: number = 0,
+      isTestDriveRun: boolean = false
     ): { nextProfile: SavedProfile; isNewRecord: boolean } => {
       const cur = profileRef.current;
-      const mapId = cur.selectedMapId;
-      const prevBest = cur.bestDistanceByMap[mapId] ?? 0;
-      const isNewRecord = finalDistance > prevBest && finalDistance > 0;
+      const effectiveMapId = isTestDriveRun && testDrive?.mapId ? testDrive.mapId : cur.selectedMapId;
+      const prevBest = cur.bestDistanceByMap[effectiveMapId] ?? 0;
+      const isNewRecord =
+        !isTestDriveRun && finalDistance > prevBest && finalDistance > 0;
+      const awardedCoins = isTestDriveRun
+        ? Math.round(Math.max(0, finalRunCoins) * 0.5)
+        : Math.max(0, finalRunCoins);
 
       const updatedTasks = cur.dailyTasks.tasks.map((t) =>
         t.kind === 'distance'
@@ -371,33 +415,46 @@ export default function App() {
 
       const nextProfile: SavedProfile = {
         ...cur,
-        totalCoins: cur.totalCoins + Math.max(0, finalRunCoins),
+        totalCoins: cur.totalCoins + awardedCoins,
+        blackGold: cur.blackGold + Math.max(0, finalRunBlackGold),
         dailyTasks: {
           ...cur.dailyTasks,
           tasks: updatedTasks,
         },
-        bestDistanceByMap: {
-          ...cur.bestDistanceByMap,
-          [mapId]: Math.max(prevBest, finalDistance),
-        },
+        bestDistanceByMap: isTestDriveRun
+          ? cur.bestDistanceByMap
+          : {
+              ...cur.bestDistanceByMap,
+              [effectiveMapId]: Math.max(prevBest, finalDistance),
+            },
       };
 
       persistProfile(nextProfile);
       return { nextProfile, isNewRecord };
     },
-    [persistProfile]
+    [persistProfile, testDrive]
   );
 
   const handleLaunchGame = useCallback(() => {
-    if (profileRef.current.settings.hapticsEnabled) {
+    if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
+    setTestDrive(null);
+    setScreen('game');
+  }, []);
+
+  const handleStartTestDrive = useCallback((cfg: TestDriveConfig) => {
+    if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
+    setTestDrive(cfg);
     setScreen('game');
   }, []);
 
   const handleOpenGarage = useCallback(
     (tab: GarageTab = 'upgrades') => {
       fireSelectionHaptic();
+      setTestDrive(null);
       setGarageTab(tab);
       setScreen('garage');
     },
@@ -409,9 +466,11 @@ export default function App() {
     const status = getDailyLoginStatus(cur);
     if (!status.canClaim) return;
 
+    const bonusBlackGold = status.activeDay === 7 ? 10 : 0;
     persistProfile({
       ...cur,
       totalCoins: cur.totalCoins + status.rewardCoins,
+      blackGold: cur.blackGold + bonusBlackGold,
       lastDailyClaimDate: getTodayDateKey(),
       dailyStreak: status.activeDay,
     });
@@ -420,6 +479,7 @@ export default function App() {
 
   const handleReturnHome = useCallback(() => {
     fireSelectionHaptic();
+    setTestDrive(null);
     setScreen('menu');
   }, [fireSelectionHaptic]);
 
@@ -460,7 +520,9 @@ export default function App() {
                 onBuyUpgrade={handleBuyUpgrade}
                 onSelectOrUnlockVehicle={handleSelectOrUnlockVehicle}
                 onSelectOrUnlockMap={handleSelectOrUnlockMap}
+                onStartTestDrive={handleStartTestDrive}
                 onSelectPlate={handleSelectPlate}
+                onUnlockVipPlate={handleUnlockVipPlate}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onDrive={handleLaunchGame}
                 onReturnHome={handleReturnHome}
@@ -470,7 +532,9 @@ export default function App() {
             {screen === 'game' ? (
               <GameScreen
                 profile={profile}
+                testDrive={testDrive}
                 onCommitRun={handleCommitRun}
+                onSpendBlackGold={handleSpendBlackGold}
                 onRecordDailyProgress={handleRecordDailyProgress}
                 onOpenGarage={() => handleOpenGarage('upgrades')}
                 onOpenSettings={() => setSettingsOpen(true)}

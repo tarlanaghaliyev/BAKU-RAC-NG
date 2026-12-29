@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AzLicensePlateBadge } from '../components/AzLicensePlateBadge';
+import { BlackGoldIcon } from '../components/BlackGoldIcon';
 import { VehicleCompositePreview } from '../components/VehicleCompositePreview';
 import { UI_ASSETS } from '../data/assets';
 import { getMapById } from '../data/maps';
@@ -160,6 +161,22 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 style={styles.coinIcon}
               />
               <Text style={styles.coinValueText}>{profile.totalCoins}</Text>
+            </View>
+
+            <View
+              accessibilityLabel="Qara Qızıl"
+              style={[
+                styles.coinGlassPill,
+                {
+                  backgroundColor: 'rgba(14, 17, 23, 0.88)',
+                  borderColor: 'rgba(245, 158, 11, 0.65)',
+                },
+              ]}
+            >
+              <BlackGoldIcon size={17} />
+              <Text style={[styles.coinValueText, { color: '#FEF08A' }]}>
+                {profile.blackGold}
+              </Text>
             </View>
 
             <Pressable

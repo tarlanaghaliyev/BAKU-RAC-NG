@@ -8,8 +8,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { AzLicensePlateBadge } from './AzLicensePlateBadge';
+import {
+  AzLicensePlateBadge,
+  VIP_BLACK_GOLD_PLATES,
+} from './AzLicensePlateBadge';
+import { BlackGoldIcon } from './BlackGoldIcon';
 import type { LicensePlateId } from '../types/game';
+
+const VIP_PLATE_COST = 5;
 
 interface RegionalPrefix {
   code: string;
@@ -31,7 +37,10 @@ const REGIONAL_PREFIXES: RegionalPrefix[] = [
 interface PlateEditorModalProps {
   visible: boolean;
   currentPlate: LicensePlateId;
+  blackGold: number;
+  unlockedVipPlates: string[];
   onSavePlate: (plate: LicensePlateId) => void;
+  onUnlockVipPlate: (plate: LicensePlateId, cost: number) => void;
   onClose: () => void;
 }
 
@@ -48,14 +57,16 @@ function parsePlateParts(plate: string): {
 }
 
 /**
- * Compact landscape modal for selecting Regional Azerbaijan License Plate prefixes
- * (99/90/10 Bakı, 55 Şəki, 42 Lənkəran, 40 Quba, 20 Gəncə, 70 Naxçıvan, 50 Sumqayıt)
- * and customizing series + number.
+ * Compact landscape modal for selecting Regional Azerbaijan License Plate prefixes,
+ * VIP Qara Qızıl Series plates (5 Qara Qızıl each), and customizing series + number.
  */
 export const PlateEditorModal: React.FC<PlateEditorModalProps> = ({
   visible,
   currentPlate,
+  blackGold,
+  unlockedVipPlates,
   onSavePlate,
+  onUnlockVipPlate,
   onClose,
 }) => {
   const [prefix, setPrefix] = useState('10');
@@ -97,6 +108,24 @@ export const PlateEditorModal: React.FC<PlateEditorModalProps> = ({
           <View style={styles.header}>
             <Text style={styles.title}>NÖMRƏ NİŞANI</Text>
             <AzLicensePlateBadge plate={previewPlate} />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: 'rgba(14, 17, 23, 0.9)',
+                borderColor: 'rgba(245, 158, 11, 0.65)',
+                borderWidth: 1,
+                borderRadius: 9,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+              }}
+            >
+              <BlackGoldIcon size={15} />
+              <Text style={{ color: '#FEF08A', fontSize: 12, fontWeight: '900' }}>
+                {blackGold}
+              </Text>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Bağla"
@@ -109,6 +138,82 @@ export const PlateEditorModal: React.FC<PlateEditorModalProps> = ({
               <Text style={styles.closeBtnText}>✕</Text>
             </Pressable>
           </View>
+
+          <Text style={styles.sectionLabel}>VIP QARA QIZIL SERİYALARI</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {VIP_BLACK_GOLD_PLATES.map((vipPlate) => {
+              const owned = unlockedVipPlates.includes(vipPlate);
+              const selected = currentPlate.toUpperCase() === vipPlate;
+              const canAfford = blackGold >= VIP_PLATE_COST;
+              return (
+                <Pressable
+                  key={vipPlate}
+                  onPress={() => {
+                    if (owned) {
+                      onSavePlate(vipPlate);
+                      onClose();
+                    } else if (canAfford) {
+                      onUnlockVipPlate(vipPlate, VIP_PLATE_COST);
+                      onClose();
+                    }
+                  }}
+                  style={({ pressed }) => [
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      backgroundColor: selected
+                        ? 'rgba(245, 158, 11, 0.28)'
+                        : 'rgba(12, 16, 28, 0.9)',
+                      borderColor: selected
+                        ? '#FDE047'
+                        : owned
+                        ? '#4ADE80'
+                        : canAfford
+                        ? 'rgba(245, 158, 11, 0.65)'
+                        : 'rgba(148, 163, 184, 0.25)',
+                      borderWidth: 1.3,
+                      borderRadius: 9,
+                      paddingHorizontal: 8,
+                      paddingVertical: 5,
+                      opacity: !owned && !canAfford ? 0.55 : 1,
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AzLicensePlateBadge plate={vipPlate} compact />
+                  {owned ? (
+                    <Text
+                      style={{
+                        color: selected ? '#FEF08A' : '#4ADE80',
+                        fontSize: 10,
+                        fontWeight: '900',
+                      }}
+                    >
+                      {selected ? '✓' : 'Seç'}
+                    </Text>
+                  ) : (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                      <BlackGoldIcon size={13} />
+                      <Text
+                        style={{
+                          color: canAfford ? '#FEF08A' : '#94A3B8',
+                          fontSize: 11,
+                          fontWeight: '900',
+                        }}
+                      >
+                        {VIP_PLATE_COST}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
           <Text style={styles.sectionLabel}>REGİON SEÇİMİ</Text>
           <ScrollView

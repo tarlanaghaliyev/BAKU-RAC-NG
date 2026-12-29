@@ -16,16 +16,21 @@ import type {
   GameUiState,
   RunSimulationConfig,
   SavedProfile,
+  TestDriveConfig,
   VehicleControlInput,
   WebViewToRNMessage,
 } from '../types/game';
 
 interface GameScreenProps {
   profile: SavedProfile;
+  testDrive: TestDriveConfig | null;
   onCommitRun: (
     finalDistance: number,
-    finalRunCoins: number
+    finalRunCoins: number,
+    finalRunBlackGold?: number,
+    isTestDrive?: boolean
   ) => { nextProfile: SavedProfile; isNewRecord: boolean };
+  onSpendBlackGold: (amount: number) => boolean;
   onRecordDailyProgress: (kind: 'flips' | 'radars', delta: number) => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
@@ -33,22 +38,27 @@ interface GameScreenProps {
   onToggleSound: () => void;
 }
 
-function buildRunConfig(profile: SavedProfile): RunSimulationConfig {
-  const vehicle = getVehicleById(profile.selectedVehicleId);
-  const upgrades = profile.upgradesByVehicle[profile.selectedVehicleId];
-  const map = getMapById(profile.selectedMapId);
+function buildRunConfig(
+  profile: SavedProfile,
+  testDrive: TestDriveConfig | null
+): RunSimulationConfig {
+  const activeVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
+  const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
+  const vehicle = getVehicleById(activeVehicleId);
+  const upgrades = profile.upgradesByVehicle[activeVehicleId];
+  const map = getMapById(activeMapId);
   return {
-    vehicleId: profile.selectedVehicleId,
+    vehicleId: activeVehicleId,
     riderType: vehicle.riderType ?? 'car',
     gaugeStyle: vehicle.gaugeStyle,
-    mapId: profile.selectedMapId,
+    mapId: activeMapId,
     licensePlate: profile.selectedPlate,
-    bestDistance: profile.bestDistanceByMap[profile.selectedMapId] ?? 0,
+    bestDistance: testDrive ? 0 : (profile.bestDistanceByMap[activeMapId] ?? 0),
     soundEnabled: profile.settings.soundEnabled,
     musicWindEnabled: profile.settings.musicWindEnabled,
     manualNitro: profile.settings.manualNitro,
     upgrades,
-    stats: computeUpgradedVehicleStats(profile.selectedVehicleId, upgrades),
+    stats: computeUpgradedVehicleStats(activeVehicleId, upgrades),
     passiveBonus: vehicle.passiveBonus,
     surfaceType: map.surfaceType,
     weather: map.weather,
@@ -71,18 +81,27 @@ function buildRunConfig(profile: SavedProfile): RunSimulationConfig {
   };
 }
 
-function createInitialUiState(profile: SavedProfile): GameUiState {
+function createInitialUiState(
+  profile: SavedProfile,
+  testDrive: TestDriveConfig | null
+): GameUiState {
+  const activeVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
+  const activeMapId = testDrive?.mapId ?? profile.selectedMapId;
   return {
     isReady: false,
+    isTestDrive: Boolean(testDrive),
     isGameOver: false,
     gameOverReason: null,
     isNewRecord: false,
+    canRevive: true,
     snapshotUri: null,
     distance: 0,
-    bestDistance: profile.bestDistanceByMap[profile.selectedMapId] ?? 0,
+    bestDistance: profile.bestDistanceByMap[activeMapId] ?? 0,
     speed: 0,
     fuel: 100,
     runCoins: 0,
+    runBlackGold: 0,
+    totalBlackGold: profile.blackGold,
     totalCoins: profile.totalCoins,
     isAirborne: false,
     turboRemaining: 0,
@@ -94,8 +113,8 @@ function createInitialUiState(profile: SavedProfile): GameUiState {
     inSnow: false,
     soundEnabled: profile.settings.soundEnabled,
     selectedPlate: profile.selectedPlate,
-    activeVehicleName: getVehicleById(profile.selectedVehicleId).name,
-    activeMapName: getMapById(profile.selectedMapId).name,
+    activeVehicleName: getVehicleById(activeVehicleId).name,
+    activeMapName: getMapById(activeMapId).name,
     fps: 60,
     showDebugFps: false,
   };
@@ -114,12 +133,14 @@ const WEB_NO_SELECT_STYLE =
 /**
  * Fullscreen landscape gameplay host (Native WebView on iOS/Android, borderless iframe on Web):
  * - Surgically builds lightweight HTML for ONLY the active vehicle + active map + active engine WAV
- * - Clean transparent metal pedals (scale-down press feedback only, zero dark rectangular box behind pedals)
- * - Supports mobile touch, desktop mouse, and PC keyboard controls on Web
+ * - Supports Free Test Drive (locked vehicles/maps) and 1x Qara Qızıl Revive
+ * - Clean transparent metal pedals + PC keyboard controls on Web
  */
 export const GameScreen: React.FC<GameScreenProps> = ({
   profile,
+  testDrive,
   onCommitRun,
+  onSpendBlackGold,
   onRecordDailyProgress,
   onOpenGarage,
   onOpenSettings,
@@ -136,11 +157,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   });
 
   const profileRef = useRef<SavedProfile>(profile);
+  const testDriveRef = useRef<TestDriveConfig | null>(testDrive);
+  testDriveRef.current = testDrive;
   const webViewReadyRef = useRef(false);
-  const latestRunMetricsRef = useRef<{ distance: number; runCoins: number }>({
+  const latestRunMetricsRef = useRef<{
+    distance: number;
+    runCoins: number;
+    runBlackGold: number;
+  }>({
     distance: 0,
     runCoins: 0,
+    runBlackGold: 0,
   });
+  const bankedCoinsRef = useRef(0);
+  const bankedBlackGoldRef = useRef(0);
   const runCommittedRef = useRef(false);
   const lastCoinHapticMsRef = useRef(0);
 
@@ -152,7 +182,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [coinCombo, setCoinCombo] = useState(0);
   const coinComboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [uiState, setUiState] = useState<GameUiState>(() =>
-    createInitialUiState(profile)
+    createInitialUiState(profile, testDrive)
   );
 
   useEffect(() => {
@@ -177,12 +207,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     []
   );
 
+  const effectiveVehicleId = testDrive?.vehicleId ?? profile.selectedVehicleId;
+  const effectiveMapId = testDrive?.mapId ?? profile.selectedMapId;
+
   // Surgical per-run HTML payload (~75% lighter): memoized per active vehicle + map + upgrade levels
-  const runSignature = `${profile.selectedVehicleId}|${profile.selectedMapId}|${JSON.stringify(
-    profile.upgradesByVehicle[profile.selectedVehicleId]
+  const runSignature = `${effectiveVehicleId}|${effectiveMapId}|${Boolean(testDrive)}|${JSON.stringify(
+    profile.upgradesByVehicle[effectiveVehicleId]
   )}`;
   const gameHtml = useMemo(
-    () => buildGameHtml(buildRunConfig(profileRef.current)),
+    () => buildGameHtml(buildRunConfig(profileRef.current, testDriveRef.current)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [runSignature]
   );
@@ -194,13 +227,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const prevManualNitro = profileRef.current.settings.manualNitro;
     profileRef.current = profile;
 
+    const actVehId = testDriveRef.current?.vehicleId ?? profile.selectedVehicleId;
+    const actMapId = testDriveRef.current?.mapId ?? profile.selectedMapId;
+
     setUiState((prev) => ({
       ...prev,
       totalCoins: profile.totalCoins,
+      totalBlackGold: profile.blackGold,
       soundEnabled: profile.settings.soundEnabled,
       selectedPlate: profile.selectedPlate,
-      activeVehicleName: getVehicleById(profile.selectedVehicleId).name,
-      activeMapName: getMapById(profile.selectedMapId).name,
+      activeVehicleName: getVehicleById(actVehId).name,
+      activeMapName: getMapById(actMapId).name,
     }));
 
     if (
@@ -246,12 +283,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
 
     const cur = profileRef.current;
-    const prevBest = cur.bestDistanceByMap[cur.selectedMapId] ?? 0;
-    const { distance, runCoins } = latestRunMetricsRef.current;
+    const isTD = Boolean(testDriveRef.current);
+    const actMapId = testDriveRef.current?.mapId ?? cur.selectedMapId;
+    const prevBest = cur.bestDistanceByMap[actMapId] ?? 0;
+    const { distance, runCoins, runBlackGold } = latestRunMetricsRef.current;
+    const deltaCoins = Math.max(0, runCoins - bankedCoinsRef.current);
+    const deltaBG = Math.max(0, runBlackGold - bankedBlackGoldRef.current);
 
-    if (runCoins > 0 || distance > prevBest) {
+    if (deltaCoins > 0 || deltaBG > 0 || (!isTD && distance > prevBest)) {
       runCommittedRef.current = true;
-      const result = onCommitRun(distance, runCoins);
+      bankedCoinsRef.current = runCoins;
+      bankedBlackGoldRef.current = runBlackGold;
+      const result = onCommitRun(distance, deltaCoins, deltaBG, isTD);
       profileRef.current = result.nextProfile;
       return result;
     }
@@ -306,25 +349,32 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const handleRestart = useCallback(() => {
     const { nextProfile } = bankCurrentRunIfNeeded();
     runCommittedRef.current = false;
-    latestRunMetricsRef.current = { distance: 0, runCoins: 0 };
+    bankedCoinsRef.current = 0;
+    bankedBlackGoldRef.current = 0;
+    latestRunMetricsRef.current = { distance: 0, runCoins: 0, runBlackGold: 0 };
     controlsRef.current = { throttle: 0, brake: 0 };
     setBrakeActive(false);
     setThrottleActive(false);
     setNitroPressed(false);
 
-    const mapBest =
-      nextProfile.bestDistanceByMap[nextProfile.selectedMapId] ?? 0;
+    const isTD = Boolean(testDriveRef.current);
+    const actMapId = testDriveRef.current?.mapId ?? nextProfile.selectedMapId;
+    const mapBest = isTD ? 0 : (nextProfile.bestDistanceByMap[actMapId] ?? 0);
     setUiState((prev) => ({
       ...prev,
       isGameOver: false,
       gameOverReason: null,
       isNewRecord: false,
+      canRevive: true,
       snapshotUri: null,
       distance: 0,
-      bestDistance: mapBest,
+      bestDistance: nextProfile.bestDistanceByMap[actMapId] ?? 0,
       speed: 0,
       fuel: 100,
       runCoins: 0,
+      runBlackGold: 0,
+      totalBlackGold: nextProfile.blackGold,
+      coinBreakdown: undefined,
       totalCoins: nextProfile.totalCoins,
       isAirborne: false,
       turboRemaining: 0,
@@ -348,6 +398,28 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       `window.__YOXUS_BRIDGE__&&(window.__YOXUS_BRIDGE__.setPaused(false),window.__YOXUS_BRIDGE__.restart(${mapBest}));true;`
     );
   }, [bankCurrentRunIfNeeded, postToEngine]);
+
+  const handleRevive = useCallback(() => {
+    if (!onSpendBlackGold(3)) return;
+    runCommittedRef.current = false;
+    controlsRef.current = { throttle: 0, brake: 0 };
+    setBrakeActive(false);
+    setThrottleActive(false);
+    setNitroPressed(false);
+    setUiState((prev) => ({
+      ...prev,
+      isGameOver: false,
+      gameOverReason: null,
+      canRevive: false,
+      snapshotUri: null,
+      fuel: Math.max(prev.fuel, 60),
+      totalBlackGold: Math.max(0, prev.totalBlackGold - 3),
+    }));
+    postToEngine(
+      { type: 'REVIVE' },
+      `window.__YOXUS_BRIDGE__&&window.__YOXUS_BRIDGE__.revive();true;`
+    );
+  }, [onSpendBlackGold, postToEngine]);
 
   const handleSetPaused = useCallback(
     (paused: boolean) => {
@@ -443,6 +515,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         const p = parsed.payload;
         if (!runCommittedRef.current) {
           latestRunMetricsRef.current = {
+            ...latestRunMetricsRef.current,
             distance: Math.max(p.distance, p.maxDistance),
             runCoins: p.runCoins,
           };
@@ -474,6 +547,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       if (parsed.type === 'PICKUP') {
         const { kind, runCoins, fuel } = parsed.payload;
         latestRunMetricsRef.current.runCoins = runCoins;
+
+        if (kind === 'BLACK_GOLD') {
+          const nextRunBG = parsed.payload.runBlackGold;
+          latestRunMetricsRef.current.runBlackGold = nextRunBG;
+          if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
+            Haptics.notificationAsync(
+              Haptics.NotificationFeedbackType.Success
+            ).catch(() => {});
+          }
+          setUiState((prev) =>
+            prev.isGameOver
+              ? prev
+              : { ...prev, runBlackGold: nextRunBG, runCoins, fuel }
+          );
+          return;
+        }
 
         if (kind === 'COIN') {
           const coinAmt = parsed.payload.amount;
@@ -555,14 +644,28 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
 
       if (parsed.type === 'MILESTONE') {
-        const { runCoins } = parsed.payload;
+        const { runCoins, runBlackGold } = parsed.payload;
         latestRunMetricsRef.current.runCoins = runCoins;
+        if (typeof runBlackGold === 'number') {
+          latestRunMetricsRef.current.runBlackGold = runBlackGold;
+        }
         if (profileRef.current.settings.hapticsEnabled && Platform.OS !== 'web') {
           Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Success
           ).catch(() => {});
         }
-        setUiState((prev) => (prev.isGameOver ? prev : { ...prev, runCoins }));
+        setUiState((prev) =>
+          prev.isGameOver
+            ? prev
+            : {
+                ...prev,
+                runCoins,
+                runBlackGold:
+                  typeof runBlackGold === 'number'
+                    ? runBlackGold
+                    : prev.runBlackGold,
+              }
+        );
         return;
       }
 
@@ -572,30 +675,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           distance,
           maxDistance,
           runCoins,
+          runBlackGold,
           coinBreakdown,
           snapshotUri,
         } = parsed.payload;
         const bestRunDist = Math.max(distance, maxDistance);
-        latestRunMetricsRef.current = { distance: bestRunDist, runCoins };
+        const finalRunBG = runBlackGold ?? latestRunMetricsRef.current.runBlackGold;
+        latestRunMetricsRef.current = {
+          distance: bestRunDist,
+          runCoins,
+          runBlackGold: finalRunBG,
+        };
         setNitroPressed(false);
 
-        let nextProfile = profileRef.current;
-        let isNewRecord = false;
-        if (!runCommittedRef.current) {
-          runCommittedRef.current = true;
-          const committed = onCommitRun(bestRunDist, runCoins);
-          nextProfile = committed.nextProfile;
-          isNewRecord = committed.isNewRecord;
-          profileRef.current = nextProfile;
-        }
+        const committed = bankCurrentRunIfNeeded();
+        const nextProfile = committed.nextProfile;
+        const isNewRecord = committed.isNewRecord;
 
         if (Platform.OS !== 'web') {
           triggerGameOverHaptic(reason);
         }
 
-        const mapBest =
-          nextProfile.bestDistanceByMap[nextProfile.selectedMapId] ??
-          bestRunDist;
+        const actMapId =
+          testDriveRef.current?.mapId ?? nextProfile.selectedMapId;
+        const mapBest = nextProfile.bestDistanceByMap[actMapId] ?? bestRunDist;
 
         setUiState((prev) => ({
           ...prev,
@@ -607,6 +710,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           distance: prev.isGameOver ? prev.distance : distance,
           bestDistance: mapBest,
           runCoins,
+          runBlackGold: finalRunBG,
+          totalBlackGold: nextProfile.blackGold,
           coinBreakdown: coinBreakdown ?? prev.coinBreakdown,
           totalCoins: nextProfile.totalCoins,
           speed: 0,
@@ -621,9 +726,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
     },
     [
+      bankCurrentRunIfNeeded,
       handleRestart,
       handleSetPaused,
-      onCommitRun,
       onRecordDailyProgress,
       triggerGameOverHaptic,
     ]
@@ -1016,6 +1121,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         onSetPaused={handleSetPaused}
         onCameraShutter={handleCameraShutter}
         onToggleFullscreen={handleToggleFullscreen}
+        onRevive={handleRevive}
         onRestart={handleRestart}
         onOpenGarage={handleOpenGaragePress}
         onOpenSettings={onOpenSettings}

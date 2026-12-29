@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { AzLicensePlateBadge } from '../components/AzLicensePlateBadge';
+import { BlackGoldIcon } from '../components/BlackGoldIcon';
 import { PlateEditorModal } from '../components/PlateEditorModal';
 import { VehicleCompositePreview } from '../components/VehicleCompositePreview';
 import { UI_ASSETS, UPGRADE_ICONS } from '../data/assets';
@@ -31,6 +32,7 @@ import type {
   MapDefinition,
   MapId,
   SavedProfile,
+  TestDriveConfig,
   UpgradeKey,
   VehicleDefinition,
   VehicleId,
@@ -174,7 +176,9 @@ interface GarageScreenProps {
   onBuyUpgrade: (key: UpgradeKey) => void;
   onSelectOrUnlockVehicle: (vehicleId: VehicleId) => void;
   onSelectOrUnlockMap: (mapId: MapId) => void;
+  onStartTestDrive: (cfg: TestDriveConfig) => void;
   onSelectPlate: (plate: LicensePlateId) => void;
+  onUnlockVipPlate: (plate: LicensePlateId, cost: number) => void;
   onOpenSettings: () => void;
   onDrive: () => void;
   onReturnHome: () => void;
@@ -204,8 +208,8 @@ const StatMiniBar: React.FC<{ label: string; value: number; color: string }> = (
 /**
  * Compact Studio Garage with vibrant `bg_garage.jpg` (no heavy dark overlay scrim),
  * horizontal swipeable carousels for all 17 Vehicles & 9 Azerbaijan Maps,
- * passive bonus badges, locked previews with `ui_lock_badge` + Coin Unlock Modal,
- * and safe-area-padded bottom-left "Nömrəni dəyiş ↻" control.
+ * Free Test Drive ("Test Sürüşü") on locked vehicles & maps,
+ * Qara Qızıl balance & VIP Plates, and safe-area-padded "Nömrəni dəyiş ↻" control.
  */
 export const GarageScreen: React.FC<GarageScreenProps> = ({
   profile,
@@ -213,7 +217,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   onBuyUpgrade,
   onSelectOrUnlockVehicle,
   onSelectOrUnlockMap,
+  onStartTestDrive,
   onSelectPlate,
+  onUnlockVipPlate,
   onOpenSettings,
   onDrive,
   onReturnHome,
@@ -491,6 +497,22 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               <Text style={styles.walletText}>{profile.totalCoins}</Text>
             </View>
 
+            <View
+              accessibilityLabel="Qara Qızıl"
+              style={[
+                styles.walletPill,
+                {
+                  backgroundColor: 'rgba(14, 17, 23, 0.9)',
+                  borderColor: 'rgba(245, 158, 11, 0.65)',
+                },
+              ]}
+            >
+              <BlackGoldIcon size={16} />
+              <Text style={[styles.walletText, { color: '#FEF08A' }]}>
+                {profile.blackGold}
+              </Text>
+            </View>
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Ayarlar"
@@ -755,27 +777,65 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         />
                       </View>
 
-                      {/* Action CTA */}
-                      <View
-                        style={[
-                          styles.actionBtn,
-                          selected && styles.actionBtnSelected,
-                          !unlocked && styles.actionBtnUnlock,
-                        ]}
-                      >
-                        <Text
+                      {/* Action CTA (with Free Test Drive on locked vehicles) */}
+                      {!unlocked ? (
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          <Pressable
+                            onPress={() => handleVehicleAction(veh)}
+                            style={({ pressed }) => [
+                              styles.actionBtn,
+                              styles.actionBtnUnlock,
+                              { flex: 1 },
+                              pressed && styles.pressedScale,
+                            ]}
+                          >
+                            <Text style={styles.actionBtnText}>
+                              Kilidi aç · ₼ {veh.unlockCost}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Test Sürüşü"
+                            onPress={() =>
+                              onStartTestDrive({ vehicleId: veh.id })
+                            }
+                            style={({ pressed }) => [
+                              styles.actionBtn,
+                              {
+                                flex: 0.9,
+                                backgroundColor: 'rgba(14, 116, 144, 0.88)',
+                                borderColor: '#67E8F9',
+                              },
+                              pressed && styles.pressedScale,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.actionBtnText,
+                                { color: '#ECFEFF', fontSize: 10.5 },
+                              ]}
+                            >
+                              Test Sürüşü
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <View
                           style={[
-                            styles.actionBtnText,
-                            selected && styles.actionBtnTextSelected,
+                            styles.actionBtn,
+                            selected && styles.actionBtnSelected,
                           ]}
                         >
-                          {selected
-                            ? '✓ Seçildi'
-                            : unlocked
-                            ? 'Seç'
-                            : `Kilidi aç · ₼ ${veh.unlockCost}`}
-                        </Text>
-                      </View>
+                          <Text
+                            style={[
+                              styles.actionBtnText,
+                              selected && styles.actionBtnTextSelected,
+                            ]}
+                          >
+                            {selected ? '✓ Seçildi' : 'Seç'}
+                          </Text>
+                        </View>
+                      )}
                     </Pressable>
                   );
                 })}
@@ -915,26 +975,62 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         </Text>
                       </View>
 
-                      <View
-                        style={[
-                          styles.actionBtn,
-                          selected && styles.actionBtnSelected,
-                          !unlocked && styles.actionBtnUnlock,
-                        ]}
-                      >
-                        <Text
+                      {!unlocked ? (
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          <Pressable
+                            onPress={() => handleMapAction(map)}
+                            style={({ pressed }) => [
+                              styles.actionBtn,
+                              styles.actionBtnUnlock,
+                              { flex: 1 },
+                              pressed && styles.pressedScale,
+                            ]}
+                          >
+                            <Text style={styles.actionBtnText}>
+                              Kilidi aç · ₼ {map.unlockCost}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Test Sürüşü"
+                            onPress={() => onStartTestDrive({ mapId: map.id })}
+                            style={({ pressed }) => [
+                              styles.actionBtn,
+                              {
+                                flex: 0.9,
+                                backgroundColor: 'rgba(14, 116, 144, 0.88)',
+                                borderColor: '#67E8F9',
+                              },
+                              pressed && styles.pressedScale,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.actionBtnText,
+                                { color: '#ECFEFF', fontSize: 10.5 },
+                              ]}
+                            >
+                              Test Sürüşü
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <View
                           style={[
-                            styles.actionBtnText,
-                            selected && styles.actionBtnTextSelected,
+                            styles.actionBtn,
+                            selected && styles.actionBtnSelected,
                           ]}
                         >
-                          {selected
-                            ? '✓ Seçildi'
-                            : unlocked
-                            ? 'Seç'
-                            : `Kilidi aç · ₼ ${map.unlockCost}`}
-                        </Text>
-                      </View>
+                          <Text
+                            style={[
+                              styles.actionBtnText,
+                              selected && styles.actionBtnTextSelected,
+                            ]}
+                          >
+                            {selected ? '✓ Seçildi' : 'Seç'}
+                          </Text>
+                        </View>
+                      )}
                     </Pressable>
                   );
                 })}
@@ -1001,11 +1097,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         </View>
       ) : null}
 
-      {/* REGIONAL & CUSTOM LICENSE PLATE MODAL */}
+      {/* REGIONAL, VIP QARA QIZIL & CUSTOM LICENSE PLATE MODAL */}
       <PlateEditorModal
         visible={plateModalOpen}
         currentPlate={profile.selectedPlate}
+        blackGold={profile.blackGold}
+        unlockedVipPlates={profile.unlockedVipPlates}
         onSavePlate={onSelectPlate}
+        onUnlockVipPlate={onUnlockVipPlate}
         onClose={() => setPlateModalOpen(false)}
       />
 

@@ -227,6 +227,7 @@ export interface GameOverPayload {
   distance: number;
   maxDistance: number;
   runCoins: number;
+  runBlackGold?: number;
   coinBreakdown?: CoinBreakdown;
   snapshotUri?: string;
 }
@@ -249,6 +250,13 @@ export type PickupPayload =
       nitroCharge: number;
       runCoins: number;
       fuel: number;
+    }
+  | {
+      kind: 'BLACK_GOLD';
+      amount: number;
+      runBlackGold: number;
+      runCoins: number;
+      fuel: number;
     };
 
 export interface StuntPayload {
@@ -268,6 +276,8 @@ export interface MilestonePayload {
   distance: number;
   bonus: number;
   runCoins: number;
+  blackGoldBonus?: number;
+  runBlackGold?: number;
 }
 
 export type WebViewToRNMessage =
@@ -310,9 +320,16 @@ export interface DailyTasksState {
   chestClaimed: boolean;
 }
 
+export interface TestDriveConfig {
+  vehicleId?: VehicleId;
+  mapId?: MapId;
+}
+
 /** Persistent player profile saved in AsyncStorage across sessions. */
 export interface SavedProfile {
   totalCoins: number;
+  blackGold: number;
+  unlockedVipPlates: string[];
   selectedVehicleId: VehicleId;
   selectedMapId: MapId;
   selectedPlate: LicensePlateId;
@@ -329,15 +346,19 @@ export interface SavedProfile {
 /** Complete UI state consumed by the React Native HUD overlay. */
 export interface GameUiState {
   isReady: boolean;
+  isTestDrive: boolean;
   isGameOver: boolean;
   gameOverReason: GameOverReason | null;
   isNewRecord: boolean;
+  canRevive: boolean;
   snapshotUri: string | null;
   distance: number;
   bestDistance: number;
   speed: number;
   fuel: number;
   runCoins: number;
+  runBlackGold: number;
+  totalBlackGold: number;
   coinBreakdown?: CoinBreakdown;
   totalCoins: number;
   isAirborne: boolean;

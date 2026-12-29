@@ -970,6 +970,13 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         nextTurboX += 220 + Math.random() * 60;
       }
 
+      // 7B. Rare gleaming Qara Qızıl oil-drop pickups every 350-450m (fun jump arcs / after bridges)
+      while (nextBlackGoldX < targetX) {
+        var bx = nextBlackGoldX;
+        pickups.push({ kind: 'BLACK_GOLD', x: bx, y: terrainHeight(bx) + 1.38, value: 1, taken: false });
+        nextBlackGoldX += 350 + Math.random() * 100;
+      }
+
       // 8. Scoped roadside props anchored flush onto terrainHeight(x) with >= 7.5m clearance from landmarks
       var pKeys = activeConfig.propKeys || [];
       if (pKeys.length > 0) {
@@ -1001,6 +1008,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
     var roadCoins = 0;
     var stuntMilestoneCoins = 0;
     var radarCoins = 0;
+    var runBlackGold = 0;
+    var reviveInvulnTimer = 0;
+    var nextBlackGoldX = 360;
     var lastStuntAwardTime = -10;
     var shownFirstNitroHint = false;
 
@@ -1013,6 +1023,8 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       roadCoins = 0;
       stuntMilestoneCoins = 0;
       radarCoins = 0;
+      runBlackGold = 0;
+      reviveInvulnTimer = 0;
       lastStuntAwardTime = -10;
       maxDistance = 0;
       frozenDistance = 0;
@@ -1064,6 +1076,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       nextCoinClusterX = 26;
       nextFuelX = 132;
       nextTurboX = 230;
+      nextBlackGoldX = 360;
       nextPropX = 18;
       nextLandmarkX = 75;
       nextRadarX = 155;
@@ -1105,6 +1118,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           distance: frozenDistance,
           maxDistance: maxDistance,
           runCoins: runCoins,
+          runBlackGold: runBlackGold,
           coinBreakdown: {
             road: roadCoins,
             stuntsAndMilestones: stuntMilestoneCoins,
@@ -1448,8 +1462,10 @@ export function buildGameHtml(config: RunSimulationConfig): string {
 
       if (car.x < 0.5) { car.x = 0.5; if (car.vx < 0) car.vx = 0; }
 
+      if (reviveInvulnTimer > 0) reviveInvulnTimer = Math.max(0, reviveInvulnTimer - dt);
+
       // Roof / driver head crash detection
-      if (!isGameOver) {
+      if (!isGameOver && reviveInvulnTimer <= 0) {
         var cosA = Math.cos(car.angle);
         var sinA = Math.sin(car.angle);
         var roofLocalY = activeConfig.vehicleId === 'car_moped' ? 1.02 : 0.92;
@@ -1554,19 +1570,26 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           }
         }
 
-        // Golden Personal Best Flag crossing (activeConfig.bestDistance > 30 -> confetti + chime + 75 coins!)
+        // Golden Personal Best Flag crossing (activeConfig.bestDistance > 30 -> confetti + chime + 75 coins + 2 Qara Qızıl!)
         if (!pbFlagCrossed && activeConfig.bestDistance > 30) {
           var pbX = activeConfig.bestDistance + 2;
           if (car.x >= pbX) {
             pbFlagCrossed = true;
             runCoins += 75;
             stuntMilestoneCoins += 75;
+            runBlackGold += 2;
             AudioEngine.playMilestone();
             burstConfetti(pbX, terrainHeight(pbX) + 1.5);
-            addPopup(pbX, car.y + 2.5, '★ REKORDUN KEÇİLDİ! +75', '#FDE047', 1.18, true);
+            addPopup(pbX, car.y + 2.5, '★ REKORDUN KEÇİLDİ! +75 · +2 QARA QIZIL', '#FDE047', 1.16, true);
             postToRN({
               type: 'MILESTONE',
-              payload: { distance: activeConfig.bestDistance, bonus: 75, runCoins: runCoins },
+              payload: {
+                distance: activeConfig.bestDistance,
+                bonus: 75,
+                runCoins: runCoins,
+                blackGoldBonus: 2,
+                runBlackGold: runBlackGold,
+              },
             });
           }
         }
@@ -1675,6 +1698,32 @@ export function buildGameHtml(config: RunSimulationConfig): string {
               // Do NOT spawn overlapping ÇAY NİTRO! floating text because the orange ÇAY TURBO! HUD pill is active
               postToRN({ type: 'PICKUP', payload: { kind: 'TURBO', duration: nitroDur, nitroCharge: 100, runCoins: runCoins, fuel: Math.round(fuel) } });
             }
+          } else if (pk.kind === 'BLACK_GOLD') {
+            runBlackGold += 1;
+            AudioEngine.playMilestone();
+            var bgCount = lowFpsMode ? 5 : 10;
+            for (var bg = 0; bg < bgCount; bg++) {
+              var bgA = (Math.PI * 2 * bg) / bgCount + Math.random() * 0.35;
+              var bgV = 2.0 + Math.random() * 2.8;
+              spawnParticle(
+                pk.x, pk.y,
+                Math.cos(bgA) * bgV, Math.sin(bgA) * bgV + 1.1,
+                3.2 + Math.random() * 2.4,
+                bg % 2 === 0 ? '#FDE047' : '#111827',
+                0.55, 0.3, false
+              );
+            }
+            addPopup(pk.x, pk.y + 1.1, '+1 QARA QIZIL!', '#FDE047', 1.18, true);
+            postToRN({
+              type: 'PICKUP',
+              payload: {
+                kind: 'BLACK_GOLD',
+                amount: 1,
+                runBlackGold: runBlackGold,
+                runCoins: runCoins,
+                fuel: Math.round(fuel),
+              },
+            });
           }
         }
       }
@@ -2453,6 +2502,46 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           var teaImg = getImg('pickup_armudu');
           var tsz = Math.max(36, 1.12 * ppm);
           if (teaImg) ctx.drawImage(teaImg, pt.sx - tsz * 0.5, pt.sy - tsz * 0.5, tsz, tsz);
+        } else if (pk.kind === 'BLACK_GOLD') {
+          var dRad = Math.max(13, 0.42 * ppm);
+          var pulse = 1 + Math.sin(simTime * 6.5) * 0.08;
+          // Golden radial aura halo
+          var halo = ctx.createRadialGradient(pt.sx, pt.sy, dRad * 0.2, pt.sx, pt.sy, dRad * 1.9 * pulse);
+          halo.addColorStop(0, 'rgba(253, 224, 71, 0.72)');
+          halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.28)');
+          halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(pt.sx, pt.sy, dRad * 1.9 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Glossy obsidian teardrop body with gold trim
+          ctx.translate(pt.sx, pt.sy);
+          var dropGrad = ctx.createLinearGradient(-dRad * 0.6, -dRad, dRad * 0.7, dRad);
+          dropGrad.addColorStop(0, '#334155');
+          dropGrad.addColorStop(0.35, '#0F172A');
+          dropGrad.addColorStop(1, '#020617');
+          ctx.beginPath();
+          ctx.moveTo(0, -dRad * 1.25);
+          ctx.bezierCurveTo(dRad * 0.95, -dRad * 0.15, dRad * 1.05, dRad * 0.95, 0, dRad * 1.05);
+          ctx.bezierCurveTo(-dRad * 1.05, dRad * 0.95, -dRad * 0.95, -dRad * 0.15, 0, -dRad * 1.25);
+          ctx.closePath();
+          ctx.fillStyle = dropGrad;
+          ctx.fill();
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = '#F59E0B';
+          ctx.stroke();
+
+          // Golden specular highlight crescent
+          ctx.fillStyle = '#FEF08A';
+          ctx.beginPath();
+          ctx.ellipse(-dRad * 0.26, dRad * 0.12, dRad * 0.18, dRad * 0.36, -0.32, 0, Math.PI * 2);
+          ctx.fill();
+          // Tiny gold glint dot
+          ctx.fillStyle = '#FFFBEB';
+          ctx.beginPath();
+          ctx.arc(-dRad * 0.14, -dRad * 0.42, dRad * 0.1, 0, Math.PI * 2);
+          ctx.fill();
         }
         ctx.restore();
       }
@@ -2609,6 +2698,24 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.drawImage(motoImg, -motoW * 0.5, -motoH * 0.5, motoW, motoH);
           ctx.restore();
         }
+      }
+
+      // 8. Brief golden invulnerability aura after Qara Qızıl Revive
+      if (reviveInvulnTimer > 0 && !isGameOver) {
+        var shieldPulse = 0.45 + 0.35 * Math.sin(simTime * 18);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253, 224, 71, ' + shieldPulse.toFixed(2) + ')';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.ellipse(
+          spriteLeft + spriteW * 0.5,
+          spriteTop + spriteH * 0.52,
+          spriteW * 0.58,
+          spriteH * 0.66,
+          0, 0, Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.restore();
       }
 
       ctx.restore();
@@ -2986,6 +3093,41 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         if (typeof newBestDistance === 'number') activeConfig.bestDistance = newBestDistance;
         resetRun();
       },
+      revive: function () {
+        AudioEngine.unlock();
+        isGameOver = false;
+        gameOverReason = null;
+        isPaused = false;
+        reviveInvulnTimer = 1.5;
+        fuel = Math.max(fuel, 60);
+        fuelEmptyTimer = 0;
+        controls.throttle = 0;
+        controls.brake = 0;
+        controls.nitro = 0;
+        var gy = terrainHeight(car.x);
+        car.y = gy + P.wheelRadius + P.strutRest + P.mountY + 0.28;
+        car.vx = 0;
+        car.vy = 0;
+        car.angle = 0;
+        car.omega = 0;
+        rearWheel.x = car.x + P.rearMountX;
+        rearWheel.y = gy + P.wheelRadius;
+        rearWheel.strutLen = P.strutRest;
+        rearWheel.prevStrutLen = P.strutRest;
+        rearWheel.omega = 0;
+        frontWheel.x = car.x + P.frontMountX;
+        frontWheel.y = gy + P.wheelRadius;
+        frontWheel.strutLen = P.strutRest;
+        frontWheel.prevStrutLen = P.strutRest;
+        frontWheel.omega = 0;
+        airTime = 0;
+        airAngleAccum = 0;
+        airTierAwarded = 0;
+        wheelieTime = 0;
+        snapshotPrevState();
+        AudioEngine.playFuel();
+        addPopup(car.x, car.y + 2.0, 'DAVAM ET! +60% BENZİN', '#FDE047', 1.16, true);
+      },
       setPaused: function (paused) {
         isPaused = !!paused;
         if (isPaused) { controls.throttle = 0; controls.brake = 0; controls.nitro = 0; }
@@ -3023,6 +3165,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       else if (msg.type === 'SET_NITRO') B.setNitro(msg.active);
       else if (msg.type === 'SET_MANUAL_NITRO') B.setManualNitro(msg.enabled);
       else if (msg.type === 'RESTART') B.restart(msg.bestDistance);
+      else if (msg.type === 'REVIVE') B.revive();
       else if (msg.type === 'SET_PAUSED') B.setPaused(msg.paused);
       else if (msg.type === 'SET_AUDIO_SETTINGS') B.setAudioSettings(msg.soundEnabled, msg.musicWindEnabled);
       else if (msg.type === 'PLAY_SFX') B.playSfx(msg.key);
