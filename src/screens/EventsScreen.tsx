@@ -190,7 +190,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
             </Pressable>
             <View>
               <View style={styles.titleBadgeRow}>
-                <Text style={styles.headerTitle}>ETKİNLİKLƏR</Text>
+                <Text style={styles.headerTitle}>REJİMLƏR</Text>
                 <View
                   style={[
                     styles.dailyCapBadge,
@@ -827,7 +827,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   modeTag: {
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 0.85,
   },
@@ -836,12 +836,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(250, 204, 21, 0.55)',
     borderWidth: 1,
     borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
   },
   starCountText: {
     color: '#FDE047',
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 1,
   },
@@ -850,17 +850,17 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(74, 222, 128, 0.65)',
     borderWidth: 1,
     borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
   },
   doneBadgeText: {
     color: '#86EFAC',
-    fontSize: 8.5,
+    fontSize: 9.5,
     fontWeight: '900',
   },
   cardTitle: {
-    color: '#F8FAFC',
-    fontSize: 16.5,
+    color: '#FFFFFF',
+    fontSize: 17.5,
     fontWeight: '900',
   },
   modeBannerFrame: {
@@ -879,25 +879,25 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 6,
     bottom: 5,
-    backgroundColor: 'rgba(10, 15, 28, 0.76)',
+    backgroundColor: 'rgba(10, 15, 28, 0.82)',
     borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
   },
   modeBannerBadge: {
-    color: '#F8FAFC',
-    fontSize: 10,
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '800',
   },
   cardDesc: {
-    color: '#CBD5E1',
-    fontSize: 12,
+    color: '#E2E8F0',
+    fontSize: 13,
     fontWeight: '600',
-    lineHeight: 16.5,
+    lineHeight: 18,
   },
   infoBox: {
-    backgroundColor: 'rgba(10, 15, 28, 0.84)',
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'rgba(10, 15, 28, 0.88)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 10,
@@ -911,14 +911,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   infoLabel: {
-    color: '#94A3B8',
-    fontSize: 9.5,
+    color: '#CBD5E1',
+    fontSize: 10.5,
     fontWeight: '800',
     letterSpacing: 0.55,
   },
   capMiniText: {
     color: '#86EFAC',
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontWeight: '900',
   },
   infoValuesRow: {
@@ -927,18 +927,18 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   smallIcon: {
-    width: 15,
-    height: 15,
+    width: 16,
+    height: 16,
   },
   highlightVal: {
     color: '#FDE047',
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
   mutedVal: {
-    color: '#94A3B8',
-    fontSize: 11,
+    color: '#CBD5E1',
+    fontSize: 12,
     fontWeight: '700',
   },
   starsRow: {
@@ -948,20 +948,20 @@ const styles = StyleSheet.create({
   },
   starMilestoneChip: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderColor: 'rgba(148, 163, 184, 0.25)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(148, 163, 184, 0.32)',
     borderWidth: 1,
     borderRadius: 7,
     paddingVertical: 4,
     alignItems: 'center',
   },
   starMilestoneChipDone: {
-    backgroundColor: 'rgba(250, 204, 21, 0.18)',
-    borderColor: 'rgba(250, 204, 21, 0.7)',
+    backgroundColor: 'rgba(250, 204, 21, 0.2)',
+    borderColor: 'rgba(250, 204, 21, 0.72)',
   },
   starMilestoneText: {
-    color: '#94A3B8',
-    fontSize: 10,
+    color: '#CBD5E1',
+    fontSize: 11,
     fontWeight: '900',
   },
   starMilestoneTextDone: {
@@ -981,23 +981,23 @@ const styles = StyleSheet.create({
   },
   coinRewardText: {
     color: '#FDE047',
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: '900',
   },
   bgRewardPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(14, 17, 23, 0.9)',
-    borderColor: 'rgba(245, 158, 11, 0.55)',
+    backgroundColor: 'rgba(14, 17, 23, 0.92)',
+    borderColor: 'rgba(245, 158, 11, 0.6)',
     borderWidth: 1,
     borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
   },
   bgRewardText: {
     color: '#FEF08A',
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontWeight: '900',
   },
   startBtn: {
@@ -1008,7 +1008,7 @@ const styles = StyleSheet.create({
   },
   startBtnText: {
     color: '#0B1324',
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '900',
     letterSpacing: 0.4,
   },

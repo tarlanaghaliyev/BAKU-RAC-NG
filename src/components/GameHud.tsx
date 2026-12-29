@@ -238,13 +238,23 @@ export const GameHud: React.FC<GameHudProps> = ({
           },
         ]}
       >
-        {/* TOP-LEFT: Frameless Vertically Stacked Fuel, Coins (+Combo), Qara Qızıl */}
+        {/* TOP-LEFT: Compact Vertically Stacked Fuel, Coins (+Combo), Qara Qızıl, Cargo over subtle frosted backdrop */}
         <View pointerEvents="box-none" style={styles.leftZoneCol}>
-          {/* Row 1: Sleek Frameless Glowing Fuel Bar */}
+          <View
+            pointerEvents="none"
+            style={{
+              backgroundColor: 'rgba(10, 15, 28, 0.56)',
+              borderRadius: 12,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              gap: 5,
+            }}
+          >
+          {/* Row 1: Sleek Glowing Fuel Bar */}
           <Animated.View
             style={[
               {
-                width: 126,
+                width: 128,
                 gap: 3,
               },
               isLowFuel && { opacity: pulseAnim },
@@ -287,7 +297,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               style={{
                 height: 6,
                 borderRadius: 99,
-                backgroundColor: 'rgba(10, 15, 28, 0.48)',
+                backgroundColor: 'rgba(10, 15, 28, 0.65)',
                 overflow: 'hidden',
               }}
             >
@@ -302,7 +312,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </View>
           </Animated.View>
 
-          {/* Row 2: Frameless Coin Counter + Rolling Combo */}
+          {/* Row 2: Coin Counter + Rolling Combo */}
           <View
             pointerEvents="none"
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
@@ -338,7 +348,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             ) : null}
           </View>
 
-          {/* Row 3: Frameless Qara Qızıl Counter */}
+          {/* Row 3: Qara Qızıl Counter */}
           <View
             pointerEvents="none"
             accessibilityLabel="Qara Qızıl"
@@ -360,7 +370,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </Text>
           </View>
 
-          {/* Row 4 (Qarpız Yolu only): Frameless Cargo Counter (🍉 remaining/10) */}
+          {/* Row 4 (Qarpız Yolu only): Cargo Counter (🍉 remaining/10) */}
           {uiState.activeMissionId === 'mission_watermelon' ? (
             <View
               pointerEvents="none"
@@ -387,6 +397,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               </Text>
             </View>
           ) : null}
+          </View>
 
           {showWindBadge || (uiState.inMud && !uiState.isGameOver) || (uiState.inSnow && !uiState.isGameOver) ? (
             <View pointerEvents="none" style={styles.leftWeatherRow}>
@@ -420,14 +431,16 @@ export const GameHud: React.FC<GameHudProps> = ({
           ) : null}
         </View>
 
-        {/* TOP-CENTER: Sleek Frameless-Feel Live GPS Progress Strip */}
+        {/* TOP-CENTER: Live GPS Progress Strip + Şənlik Meter over subtle frosted backdrop */}
         <View pointerEvents="none" style={styles.centerZone}>
           <View
             style={{
-              minWidth: 224,
-              maxWidth: 300,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
+              minWidth: 232,
+              maxWidth: 312,
+              backgroundColor: 'rgba(10, 15, 28, 0.56)',
+              borderRadius: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
               gap: 4,
             }}
           >
@@ -531,15 +544,18 @@ export const GameHud: React.FC<GameHudProps> = ({
             ) : null}
           </View>
 
-          {/* Sleek Frameless "🎊 ŞƏNLİK" Festivity Meter (0% -> 100%) beneath GPS strip */}
+          {/* Sleek Frosted "🎊 ŞƏNLİK" Festivity Meter (0% -> 100%) beneath GPS strip */}
           {uiState.activeMissionId === 'mission_wedding' && !uiState.isGameOver ? (
             <View
               pointerEvents="none"
               style={{
-                width: 220,
-                paddingHorizontal: 8,
+                width: 232,
+                backgroundColor: 'rgba(10, 15, 28, 0.56)',
+                borderRadius: 10,
+                paddingHorizontal: 11,
+                paddingVertical: 5,
                 gap: 3,
-                marginTop: 2,
+                marginTop: 3,
               }}
             >
               <View
@@ -888,7 +904,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </View>
       ) : null}
 
-      {/* Pause Modal (FASILƏ) holding Səs, Foto çək, Ayarlar, Davam et, Yenidən, Təkmilləşdir, Ana Menyu */}
+      {/* Pause Modal (FASILƏ) holding Səs, Ayarlar, Davam et, Yenidən, Təkmilləşdir, Ana Menyu */}
       {isPaused && !uiState.isGameOver && !uiState.bazaarCheckpoint ? (
         <View style={styles.modalBackdrop}>
           <View style={styles.pauseCard}>
@@ -908,24 +924,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.pauseToggleText}>
+                <Text style={styles.pauseToggleText} numberOfLines={1}>
                   {uiState.soundEnabled ? '🔊 Səs: Açıq' : '🔇 Səs: Bağlı'}
                 </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Foto çək"
-                onPress={() => {
-                  onSetPaused(false);
-                  onCameraShutter();
-                }}
-                style={({ pressed }) => [
-                  styles.pauseToggleBtn,
-                  pressed && styles.buttonPressed,
-                ]}
-              >
-                <Text style={styles.pauseToggleText}>📷 Foto çək</Text>
               </Pressable>
 
               <Pressable
@@ -937,7 +938,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.pauseToggleText}>⚙ Ayarlar</Text>
+                <Text style={styles.pauseToggleText} numberOfLines={1}>
+                  ⚙ Ayarlar
+                </Text>
               </Pressable>
             </View>
 
@@ -951,7 +954,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.pauseResumeText}>▶ Davam et</Text>
+                <Text style={styles.pauseResumeText} numberOfLines={1}>
+                  ▶ Davam et
+                </Text>
               </Pressable>
 
               <Pressable
@@ -963,7 +968,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.pauseSecondaryText}>↻ Yenidən</Text>
+                <Text style={styles.pauseSecondaryText} numberOfLines={1}>
+                  ↻ Yenidən
+                </Text>
               </Pressable>
             </View>
 
@@ -974,10 +981,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 onPress={onOpenGarage}
                 style={({ pressed }) => [
                   styles.modalGarageButton,
+                  { flex: 1.2, paddingHorizontal: 10 },
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.modalGarageButtonText}>⚙ Təkmilləşdir</Text>
+                <Text
+                  style={styles.modalGarageButtonText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  ⚙ Təkmilləşdir
+                </Text>
               </Pressable>
 
               <Pressable
@@ -986,10 +1001,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 onPress={onReturnHome}
                 style={({ pressed }) => [
                   styles.modalHomeButton,
+                  { flex: 1, paddingHorizontal: 10 },
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <Text style={styles.modalHomeButtonText}>⌂ Ana Menyu</Text>
+                <Text
+                  style={styles.modalHomeButtonText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  ⌂ Ana Menyu
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -1170,10 +1193,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 onPress={onReturnHome}
                 style={({ pressed }) => [
                   styles.modalHomeButton,
+                  { flex: 1, paddingHorizontal: 8 },
                   pressed && styles.modalResetButtonPressed,
                 ]}
               >
-                <Text style={styles.modalHomeButtonText}>⌂ Ana Menyu</Text>
+                <Text
+                  style={styles.modalHomeButtonText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  ⌂ Ana Menyu
+                </Text>
               </Pressable>
 
               <Pressable
@@ -1182,10 +1213,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 onPress={onOpenGarage}
                 style={({ pressed }) => [
                   styles.modalGarageButton,
+                  { flex: 1.25, paddingHorizontal: 10 },
                   pressed && styles.modalResetButtonPressed,
                 ]}
               >
-                <Text style={styles.modalGarageButtonText}>⚙ Təkmilləşdir</Text>
+                <Text
+                  style={styles.modalGarageButtonText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  ⚙ Təkmilləşdir
+                </Text>
               </Pressable>
 
               <Pressable
@@ -1195,11 +1234,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                 style={({ pressed }) => [
                   styles.modalResetButton,
                   !isCrash && styles.modalResetButtonFuel,
-                  { flex: 1.45, paddingVertical: 12 },
+                  { flex: 1.35, paddingVertical: 12, paddingHorizontal: 10 },
                   pressed && styles.modalResetButtonPressed,
                 ]}
               >
-                <Text style={[styles.modalResetButtonText, { fontSize: 15 }]}>
+                <Text
+                  style={[styles.modalResetButtonText, { fontSize: 15 }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
                   ↻ Yenidən
                 </Text>
               </Pressable>

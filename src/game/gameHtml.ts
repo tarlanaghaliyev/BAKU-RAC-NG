@@ -2386,20 +2386,23 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       var speedEase = speedT * speedT * (3 - 2 * speedT);
       var groundAtCar = terrainHeight(car.x);
       var airAltitude = Math.max(0, car.y - groundAtCar - 1.1);
-      var jumpZoomOut = Math.min(0.28, airAltitude * 0.055);
+      var jumpZoomOut = Math.min(0.36, airAltitude * 0.068);
       var lookAhead = Math.max(2.1, Math.min(4.85, 2.2 + car.vx * 0.095 + speedEase * 1.35));
       cam.x += (car.x + lookAhead - cam.x) * Math.min(1, 5.2 * dt);
-      // Blend camera Y between car and ground on big jumps so road stays clearly visible
-      var desiredCamY =
-        airAltitude > 0.6
-          ? groundAtCar + 1.0 + airAltitude * 0.56
-          : car.y + 0.65 + Math.max(-0.4, Math.min(1.1, car.vy * 0.055));
-      cam.y += (desiredCamY - cam.y) * Math.min(1, 5.4 * dt);
       var baseZoom = nitroActive
         ? Math.min(0.86, 1.0 - speedEase * 0.14 - 0.03)
         : 1.0 - speedEase * 0.14;
-      var targetZoom = Math.max(0.64, baseZoom - jumpZoomOut);
-      cam.zoom += (targetZoom - cam.zoom) * Math.min(1, 3.4 * dt);
+      var targetZoom = Math.max(0.56, baseZoom - jumpZoomOut);
+      cam.zoom += (targetZoom - cam.zoom) * Math.min(1, 3.8 * dt);
+      // Blend camera Y between car and ground on big jumps and clamp so road stays >= 64px above bottom
+      var estPpm = BASE_PPM * cam.zoom * Math.min(1.22, Math.max(0.84, height / 390));
+      var maxCamYForRoad = groundAtCar + Math.max(1.2, ((height - 64) - height * CAM_ANCHOR_Y) / Math.max(18, estPpm));
+      var desiredCamY =
+        airAltitude > 0.5
+          ? groundAtCar + 0.95 + airAltitude * 0.48
+          : car.y + 0.65 + Math.max(-0.4, Math.min(1.1, car.vy * 0.055));
+      if (desiredCamY > maxCamYForRoad) desiredCamY = maxCamYForRoad;
+      cam.y += (desiredCamY - cam.y) * Math.min(1, 5.6 * dt);
       cam.shake = Math.max(0, cam.shake - dt * 1.65);
 
       spawnWorldAhead(car.x + 185);
@@ -2476,6 +2479,21 @@ export function buildGameHtml(config: RunSimulationConfig): string {
         sx: width * CAM_ANCHOR_X + (wx - camX) * ppm,
         sy: height * CAM_ANCHOR_Y - (wy - camY) * ppm,
       };
+    }
+
+    function roundRectPath(x, y, w, h, r) {
+      var rad = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
     }
 
     // Cached offscreen tile with wide 240px alpha-feathered edge for slow 0.028x distant panorama
@@ -3965,7 +3983,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           var cPt = worldToScreen(cv.x, cv.y, camX, camY, ppm);
           if (cPt.sx < -220 || cPt.sx > width + 220) continue;
           anyConvoyVisible = true;
-          if (!cImg) continue;
+          if (!cImg || !cImg.complete || cImg.naturalWidth <= 0) continue;
           var drawW = Math.max(96, cv.widthM * ppm);
           var cAspect = cImg.naturalWidth / Math.max(1, cImg.naturalHeight);
           var drawH = drawW / Math.max(0.5, cAspect);
@@ -3982,42 +4000,46 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.restore();
         }
 
-        // Directional edge badges when the 3-car convoy is off-screen
+        // Crisp right/left edge directional indicator pill whenever the 3-car convoy is outside the camera viewport
         var convoyCenterX = convoyLeadX - 12.5;
         var deltaM = convoyCenterX - car.x;
-        if (!anyConvoyVisible && deltaM > 28 && !isGameOver) {
-          var aheadM = Math.max(0, Math.round(deltaM));
+        if (!anyConvoyVisible && deltaM > 20 && !isGameOver) {
+          var aheadM = Math.max(1, Math.round(deltaM));
+          var aheadText = '🎊 Karvan → ' + aheadM + 'm';
+          ctx.save();
+          ctx.font = '900 12px sans-serif';
+          var pillW = Math.max(126, ctx.measureText(aheadText).width + 24);
           var badgeX = width - 16;
           var badgeY = height * 0.42;
-          ctx.save();
-          ctx.fillStyle = 'rgba(42, 24, 12, 0.9)';
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
           ctx.strokeStyle = '#F59E0B';
           ctx.lineWidth = 1.6;
-          roundRectPath(badgeX - 118, badgeY - 16, 118, 32, 10);
+          roundRectPath(badgeX - pillW, badgeY - 17, pillW, 34, 17);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = '#FEF3C7';
-          ctx.font = '900 11px sans-serif';
+          ctx.fillStyle = '#FEF08A';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('🎊 KARVAN ▸ ' + aheadM + 'm', badgeX - 59, badgeY);
+          ctx.fillText(aheadText, badgeX - pillW * 0.5, badgeY);
           ctx.restore();
         } else if (!anyConvoyVisible && deltaM < -28 && !isGameOver) {
           var behindM = Math.abs(Math.round(deltaM));
+          var behindText = '⬅️ Karvan geridə: ' + behindM + 'm (Yavaşla!)';
+          ctx.save();
+          ctx.font = '900 11.5px sans-serif';
+          var lPillW = Math.max(196, ctx.measureText(behindText).width + 24);
           var lBadgeX = 16;
           var lBadgeY = height * 0.42;
-          ctx.save();
-          ctx.fillStyle = 'rgba(127, 29, 29, 0.92)';
+          ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
           ctx.strokeStyle = '#F87171';
           ctx.lineWidth = 1.6;
-          roundRectPath(lBadgeX, lBadgeY - 16, 188, 32, 10);
+          roundRectPath(lBadgeX, lBadgeY - 17, lPillW, 34, 17);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#FEE2E2';
-          ctx.font = '900 11px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('⬅️ KARVAN GERİDƏ: ' + behindM + 'm (Yavaşla!)', lBadgeX + 94, lBadgeY);
+          ctx.fillText(behindText, lBadgeX + lPillW * 0.5, lBadgeY);
           ctx.restore();
         }
 
@@ -4049,8 +4071,7 @@ export function buildGameHtml(config: RunSimulationConfig): string {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
           ctx.strokeStyle = '#E11D48';
           ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.roundRect(bp.sx - 44, bp.sy - 13, 88, 24, 10);
+          roundRectPath(bp.sx - 44, bp.sy - 13, 88, 24, 10);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#0F172A';
@@ -4079,7 +4100,9 @@ export function buildGameHtml(config: RunSimulationConfig): string {
       drawPropsRadarsAndFlags(camX, camY, ppm);
       drawTerrainAndBridges(camX, camY, ppm);
       drawPickups(camX, camY, ppm);
-      drawMissionWorld(camX, camY, ppm);
+      try {
+        drawMissionWorld(camX, camY, ppm);
+      } catch (e) {}
       drawVehicle(alpha, camX, camY, ppm);
       drawWeatherParticlesAndStreaks(camX, camY, ppm);
       drawCompactAnalogGauges();

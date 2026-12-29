@@ -588,6 +588,7 @@ export default function App() {
               <MainMenuScreen
                 profile={profile}
                 onPlay={() => handleOpenGarage('vehicles', false)}
+                onQuickPlay={handleLaunchGame}
                 onOpenEvents={handleOpenEvents}
                 onOpenDailyTasks={() => setDailyTasksOpen(true)}
                 onOpenDailyBonus={() => setDailyBonusOpen(true)}

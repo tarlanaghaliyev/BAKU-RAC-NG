@@ -22,6 +22,7 @@ import { getDailyLoginStatus } from '../utils/storage';
 interface MainMenuScreenProps {
   profile: SavedProfile;
   onPlay: () => void;
+  onQuickPlay: () => void;
   onOpenEvents: () => void;
   onOpenDailyTasks: () => void;
   onOpenDailyBonus: () => void;
@@ -31,11 +32,12 @@ interface MainMenuScreenProps {
 
 /**
  * Vibrant fullscreen landscape Main Menu for "Yoxuş: Qafqaz Rallisi".
- * Streamlined CTA stack: Hero "OYNA ▶" + secondary "ETKİNLİKLƏR".
+ * Streamlined CTA stack: Hero "OYNA ▶" + secondary "REJİMLƏR" + 1-tap "Son seçimlə sür ▶".
  */
 export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   profile,
   onPlay,
+  onQuickPlay,
   onOpenEvents,
   onOpenDailyTasks,
   onOpenDailyBonus,
@@ -208,9 +210,17 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
           </View>
         </View>
 
-        {/* BOTTOM ROW: Compact Active Setup Chip (bottom-left) + Arcade Buttons (right) */}
+        {/* BOTTOM ROW: Interactive 1-Tap Quick-Launch Card (bottom-left) + Arcade Buttons (right) */}
         <View style={styles.mainRow}>
-          <View style={styles.setupGlassCard}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Son seçimlə sür"
+            onPress={onQuickPlay}
+            style={({ pressed }) => [
+              styles.setupGlassCard,
+              pressed && styles.pressed,
+            ]}
+          >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View
                 style={{
@@ -250,7 +260,10 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 </View>
               </View>
             </View>
-          </View>
+            <View style={styles.quickPlayPill}>
+              <Text style={styles.quickPlayPillText}>Son seçimlə sür ▶</Text>
+            </View>
+          </Pressable>
 
           <View style={styles.buttonsStack}>
             <Pressable
@@ -268,14 +281,14 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="ETKİNLİKLƏR"
+              accessibilityLabel="REJİMLƏR"
               onPress={onOpenEvents}
               style={({ pressed }) => [
                 styles.eventsButton,
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={styles.eventsButtonText}>ETKİNLİKLƏR</Text>
+              <Text style={styles.eventsButtonText}>REJİMLƏR</Text>
               <Text style={styles.secondaryHintText}>
                 🍉 Qarpız Yolu · 🎊 Toy Karvanı
               </Text>
@@ -411,13 +424,13 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   setupGlassCard: {
-    backgroundColor: 'rgba(12, 18, 32, 0.72)',
-    borderColor: 'rgba(206, 224, 246, 0.36)',
-    borderWidth: 1.2,
+    backgroundColor: 'rgba(12, 18, 32, 0.78)',
+    borderColor: 'rgba(134, 239, 172, 0.45)',
+    borderWidth: 1.3,
     borderRadius: 14,
     paddingHorizontal: 13,
     paddingVertical: 9,
-    gap: 5,
+    gap: 7,
   },
   setupTopLine: {
     flexDirection: 'row',
@@ -426,7 +439,7 @@ const styles = StyleSheet.create({
   },
   setupVehicleName: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '900',
   },
   setupBottomLine: {
@@ -437,7 +450,7 @@ const styles = StyleSheet.create({
   },
   setupMapText: {
     color: '#93C5FD',
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
   },
   recordRow: {
@@ -451,9 +464,24 @@ const styles = StyleSheet.create({
   },
   setupRecordText: {
     color: '#FFE07D',
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
+  },
+  quickPlayPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(22, 163, 74, 0.28)',
+    borderColor: 'rgba(134, 239, 172, 0.7)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
+  },
+  quickPlayPillText: {
+    color: '#BBF7D0',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.4,
   },
   buttonsStack: {
     width: 244,

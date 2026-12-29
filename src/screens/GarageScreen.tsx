@@ -1608,8 +1608,8 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   passiveChipText: {
-    color: '#FFE07D',
-    fontSize: 10,
+    color: '#FEF08A',
+    fontSize: 11,
     fontWeight: '900',
   },
   vehicleFloorBay: {
@@ -1820,7 +1820,7 @@ const styles = StyleSheet.create({
   },
   carouselTitle: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 14.5,
     fontWeight: '900',
     flex: 1,
     flexWrap: 'wrap',
@@ -1854,9 +1854,10 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   mapDescText: {
-    color: '#CBD5E1',
-    fontSize: 10,
-    lineHeight: 13.5,
+    color: '#E2E8F0',
+    fontSize: 11.5,
+    fontWeight: '600',
+    lineHeight: 15.5,
   },
   mapRecordRow: {
     flexDirection: 'row',
@@ -1864,28 +1865,28 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   recordMedalIcon: {
-    width: 15,
-    height: 15,
+    width: 16,
+    height: 16,
   },
   miniSpecHighlight: {
     color: '#FFE07D',
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
   pillTag: {
     borderWidth: 1,
     borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
   pillTagText: {
-    fontSize: 8.5,
+    fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.4,
   },
   statBarsContainer: {
-    gap: 3.5,
+    gap: 4,
   },
   statBarRow: {
     flexDirection: 'row',
@@ -1893,16 +1894,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   statBarLabel: {
-    color: '#CBD5E1',
-    fontSize: 9.5,
-    fontWeight: '700',
-    width: 44,
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '800',
+    width: 50,
   },
   statBarTrack: {
     flex: 1,
-    height: 5,
+    height: 5.5,
     borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     overflow: 'hidden',
   },
   statBarFill: {
@@ -1912,7 +1913,7 @@ const styles = StyleSheet.create({
   actionBtn: {
     backgroundColor: '#2563EB',
     borderRadius: 8,
-    paddingVertical: 6.5,
+    paddingVertical: 7,
     alignItems: 'center',
   },
   actionBtnSelected: {
@@ -1925,7 +1926,7 @@ const styles = StyleSheet.create({
   },
   actionBtnText: {
     color: '#FFFFFF',
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
